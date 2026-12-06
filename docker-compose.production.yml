@@ -60,10 +60,10 @@ services:
       # Exact FE origins when using credentialed cookies (prefer over *).
       CORS_ORIGINS: "${CORS_ORIGINS:-https://kingexpressbus.com,https://www.kingexpressbus.com}"
 
-      # Rate limiting: proxies appending X-Forwarded-For (Traefik = 1), and the
+      # Rate limiting: proxies appending X-Forwarded-For (Cloudflare + Traefik = 2), and the
       # secret the Next.js server sends to forward real client IPs (same value
       # as the frontend's INTERNAL_API_TOKEN).
-      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://kingexpressbus.com}
       SUCCESS_PATH_TEMPLATE: ${SUCCESS_PATH_TEMPLATE:-/dat-ve/thanh-cong/{booking}}

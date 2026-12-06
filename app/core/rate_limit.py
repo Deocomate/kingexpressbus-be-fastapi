@@ -76,8 +76,9 @@ def client_ip(request: Request) -> str:
     """Client IP for rate limiting.
 
     The left side of X-Forwarded-For is client-controlled, so only the entry
-    appended by our own proxy chain is trusted: with TRUSTED_PROXY_HOPS=1
-    (Traefik in front of the API) that is the right-most value.
+    appended by our own proxy chain is trusted. Cloudflare appends the real
+    client IP and Traefik then appends the Cloudflare edge IP, so with
+    TRUSTED_PROXY_HOPS=2 the client is the second value from the right.
     """
     internal = _trusted_internal_client(request)
     if internal:

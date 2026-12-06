@@ -409,7 +409,8 @@ def test_client_ip_ignores_spoofed_forwarded_for_prefix() -> None:
 
     scope = {
         "type": "http",
-        "headers": [(b"x-forwarded-for", b"6.6.6.6, 203.0.113.7")],
+        # spoofed by client, real client (Cloudflare), Cloudflare edge (Traefik)
+        "headers": [(b"x-forwarded-for", b"6.6.6.6, 203.0.113.7, 172.70.1.1")],
         "client": ("10.0.0.2", 1234),
     }
     assert client_ip(Request(scope)) == "203.0.113.7"
