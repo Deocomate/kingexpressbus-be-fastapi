@@ -416,6 +416,30 @@ def test_client_ip_ignores_spoofed_forwarded_for_prefix() -> None:
     assert client_ip(Request(scope)) == "203.0.113.7"
 
 
+def test_client_ip_prefers_configured_edge_header(monkeypatch) -> None:
+    from starlette.requests import Request
+
+    from app.core import rate_limit
+
+    class _Settings:
+        client_ip_header = "cf-connecting-ip"
+        trusted_proxy_hops = 2
+
+    monkeypatch.setattr(rate_limit, "get_settings", lambda: _Settings())
+    scope = {
+        "type": "http",
+        # Traefik replaced X-Forwarded-For with its peer (cloudflared)
+        "headers": [
+            (b"x-forwarded-for", b"172.18.0.5"),
+            (b"cf-connecting-ip", b"203.0.113.7"),
+        ],
+        "client": ("10.0.0.2", 1234),
+    }
+    assert rate_limit.client_ip(Request(scope)) == "203.0.113.7"
+    scope["headers"] = [(b"x-forwarded-for", b"172.18.0.5")]
+    assert rate_limit.client_ip(Request(scope)) == "172.18.0.5"
+
+
 def test_rate_limiter_evicts_when_full() -> None:
     from app.core.rate_limit import RateLimiter
 

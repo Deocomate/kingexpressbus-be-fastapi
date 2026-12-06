@@ -62,12 +62,17 @@ rate_limiter = RateLimiter()
 def client_ip(request: Request) -> str:
     """Client IP for rate limiting.
 
-    The left side of X-Forwarded-For is client-controlled, so only the entry
-    appended by our own proxy chain is trusted. Cloudflare appends the real
-    client IP and Traefik then appends the Cloudflare edge IP, so with
-    TRUSTED_PROXY_HOPS=2 the client is the second value from the right.
+    CLIENT_IP_HEADER (e.g. cf-connecting-ip) wins when configured: the edge
+    overwrites it, so clients cannot spoof it through that edge. Otherwise
+    only the X-Forwarded-For entries appended by our own proxy chain are
+    trusted; the left side is client-controlled.
     """
-    hops = get_settings().trusted_proxy_hops
+    settings = get_settings()
+    if settings.client_ip_header:
+        edge_ip = request.headers.get(settings.client_ip_header, "").strip()
+        if edge_ip:
+            return edge_ip
+    hops = settings.trusted_proxy_hops
     forwarded = request.headers.get("x-forwarded-for")
     if hops > 0 and forwarded:
         parts = [p.strip() for p in forwarded.split(",") if p.strip()]

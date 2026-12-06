@@ -39,9 +39,14 @@ class Settings(BaseSettings):
 
     upload_root: str = "./uploads"
 
-    # Reverse proxies between the client and the API that append to
-    # X-Forwarded-For: Cloudflare + Traefik = 2, Traefik only = 1,
-    # 0 = ignore the header.
+    # Header set by a trusted edge with the real client IP, e.g.
+    # "cf-connecting-ip" behind Cloudflare (Tunnel or proxy). Only set it when
+    # the API cannot be reached without passing through that edge.
+    client_ip_header: str = ""
+    # Fallback: reverse proxies that append to X-Forwarded-For and forward the
+    # existing value (Cloudflare proxy + Traefik trusting it = 2, one proxy = 1,
+    # 0 = ignore the header). Traefik without forwardedHeaders.trustedIPs
+    # replaces the header with its direct peer.
     trusted_proxy_hops: int = 2
 
     frontend_base_url: str = "http://localhost:3000"
