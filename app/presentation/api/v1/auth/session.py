@@ -137,6 +137,9 @@ async def register(
     rate_limiter.hit(f"auth:register:ip:{client_ip(request)}", limit=5)
 
     email = customer_accounts.normalize_email(str(body.email))
+    # Each register re-issues a code; cap per email so codes cannot be
+    # cycled to dodge the per-email verify limit.
+    rate_limiter.hit(f"auth:register:email:{email}", limit=5, window_seconds=3600)
     existing = await customer_accounts.get_user_by_email(db, email)
 
     if existing is not None and existing.password is not None:
@@ -207,6 +210,14 @@ async def verify_email(
     rate_limiter.hit(f"auth:verify:ip:{client_ip(request)}", limit=10)
 
     email = customer_accounts.normalize_email(str(body.email))
+    # Per-email cap (independent of IP) so the OTP cannot be brute-forced
+    # from many addresses.
+    attempts_key = f"auth:verify:email:{email}"
+    rate_limiter.hit(
+        attempts_key,
+        limit=email_verification.MAX_VERIFY_ATTEMPTS,
+        window_seconds=email_verification.CODE_TTL_MINUTES * 60,
+    )
     user = await customer_accounts.get_user_by_email(db, email)
     if user is None or user.password is None:
         raise HTTPException(
@@ -223,6 +234,7 @@ async def verify_email(
 
     await email_verification.consume_verification(db, user=user, email=email)
     await db.commit()
+    rate_limiter.reset(attempts_key)
     await db.refresh(user)
 
     token = create_access_token(user.id, user.role)
@@ -244,6 +256,7 @@ async def resend_verification(
     rate_limiter.hit(f"auth:resend-verify:ip:{client_ip(request)}", limit=5)
 
     email = customer_accounts.normalize_email(str(body.email))
+    rate_limiter.hit(f"auth:resend-verify:email:{email}", limit=5, window_seconds=3600)
     user = await customer_accounts.get_user_by_email(db, email)
     # Always succeed to avoid account enumeration.
     if (

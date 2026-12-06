@@ -32,7 +32,7 @@ def _email(prefix: str = "guest") -> str:
 
 
 def _extract_code(html: str) -> str:
-    match = re.search(r"letter-spacing:6px\">(\d{4})</p>", html)
+    match = re.search(r"letter-spacing:6px\">(\d{6})</p>", html)
     assert match, f"code not found in mail html: {html[:200]}"
     return match.group(1)
 
@@ -400,3 +400,25 @@ async def test_guest_booking_links_user_and_claim_shows_in_mine(
             await db.commit()
         await _cleanup_users(email)
         await admin_client.delete(f"/api/v1/admin/trips/{trip_id}")
+
+
+def test_client_ip_ignores_spoofed_forwarded_for_prefix() -> None:
+    from starlette.requests import Request
+
+    from app.core.rate_limit import client_ip
+
+    scope = {
+        "type": "http",
+        "headers": [(b"x-forwarded-for", b"6.6.6.6, 203.0.113.7")],
+        "client": ("10.0.0.2", 1234),
+    }
+    assert client_ip(Request(scope)) == "203.0.113.7"
+
+
+def test_rate_limiter_evicts_when_full() -> None:
+    from app.core.rate_limit import RateLimiter
+
+    limiter = RateLimiter(max_keys=3)
+    for i in range(10):
+        limiter.hit(f"k{i}", limit=5)
+    assert len(limiter._hits) <= 3

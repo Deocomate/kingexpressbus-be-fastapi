@@ -39,6 +39,12 @@ class Settings(BaseSettings):
 
     upload_root: str = "./uploads"
 
+    # Reverse proxies between the client and the API that append to
+    # X-Forwarded-For (Traefik under Coolify = 1). 0 = ignore the header.
+    trusted_proxy_hops: int = 1
+    # Shared secret the Next.js server sends (X-Internal-Token) so its SSR
+    # calls are rate-limited per end user (X-Client-IP), not per FE server.
+    internal_api_token: str = ""
 
     frontend_base_url: str = "http://localhost:3000"
     success_path_template: str = "/dat-ve/thanh-cong/{booking}"

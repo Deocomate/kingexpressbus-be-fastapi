@@ -1,7 +1,8 @@
-"""4-digit email verification OTP for signup / guest claim."""
+"""6-digit email verification OTP for signup / guest claim."""
 
 from __future__ import annotations
 
+import html
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -16,10 +17,13 @@ from app.infrastructure.persistence.models import EmailVerificationToken, User
 logger = logging.getLogger(__name__)
 
 CODE_TTL_MINUTES = 15
+CODE_LENGTH = 6
+# Failed verify attempts allowed per email within the code TTL (any IP).
+MAX_VERIFY_ATTEMPTS = 5
 
 
 def generate_code() -> str:
-    return f"{secrets.randbelow(10000):04d}"
+    return f"{secrets.randbelow(10**CODE_LENGTH):0{CODE_LENGTH}d}"
 
 
 def _utcnow_naive() -> datetime:
@@ -33,7 +37,7 @@ async def issue_verification_code(
     settings: Settings,
     name: str | None = None,
 ) -> str:
-    """Store a hashed 4-digit code and send it by email. Returns the plaintext code."""
+    """Store a hashed 6-digit code and send it by email. Returns the plaintext code."""
     email_norm = email.strip().lower()
     code = generate_code()
     token_hash = hash_password(code)
@@ -53,9 +57,9 @@ async def issue_verification_code(
         )
     await db.flush()
 
-    display_name = (name or "").strip() or email_norm
+    display_name = html.escape((name or "").strip() or email_norm)
     subject = "Mã xác thực tài khoản King Express Bus"
-    html = (
+    body = (
         f"<p>Xin chào {display_name},</p>"
         f"<p>Mã xác thực của bạn là:</p>"
         f'<p style="font-size:28px;font-weight:700;letter-spacing:6px">{code}</p>'
@@ -66,7 +70,7 @@ async def issue_verification_code(
         await get_mail_sender(settings).send(
             to=[email_norm],
             subject=subject,
-            html=html,
+            html=body,
         )
     except Exception:
         logger.exception("Failed to send verification email to %s", email_norm)
