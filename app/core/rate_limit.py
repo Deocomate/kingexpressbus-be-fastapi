@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import time
 from collections import deque
 
@@ -60,18 +59,6 @@ class RateLimiter:
 rate_limiter = RateLimiter()
 
 
-def _trusted_internal_client(request: Request) -> str | None:
-    """End-user IP forwarded by our own Next.js server (shared-secret header)."""
-    secret = get_settings().internal_api_token
-    if not secret:
-        return None
-    supplied = request.headers.get("x-internal-token")
-    if not supplied or not hmac.compare_digest(supplied, secret):
-        return None
-    forwarded_ip = (request.headers.get("x-client-ip") or "").strip()
-    return forwarded_ip or "internal"
-
-
 def client_ip(request: Request) -> str:
     """Client IP for rate limiting.
 
@@ -80,10 +67,6 @@ def client_ip(request: Request) -> str:
     client IP and Traefik then appends the Cloudflare edge IP, so with
     TRUSTED_PROXY_HOPS=2 the client is the second value from the right.
     """
-    internal = _trusted_internal_client(request)
-    if internal:
-        return internal
-
     hops = get_settings().trusted_proxy_hops
     forwarded = request.headers.get("x-forwarded-for")
     if hops > 0 and forwarded:

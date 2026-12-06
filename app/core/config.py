@@ -43,9 +43,6 @@ class Settings(BaseSettings):
     # X-Forwarded-For: Cloudflare + Traefik = 2, Traefik only = 1,
     # 0 = ignore the header.
     trusted_proxy_hops: int = 2
-    # Shared secret the Next.js server sends (X-Internal-Token) so its SSR
-    # calls are rate-limited per end user (X-Client-IP), not per FE server.
-    internal_api_token: str = ""
 
     frontend_base_url: str = "http://localhost:3000"
     success_path_template: str = "/dat-ve/thanh-cong/{booking}"
