@@ -51,7 +51,8 @@ services:
       SUCCESS_URL_SIGNING_KEY: ${SUCCESS_URL_SIGNING_KEY}
 
       # Cookie session for browser login (FE ↔ API).
-      # Same site (kingexpressbus.com + api.kingexpressbus.com): lax + secure.
+      # Same site (e.g. kingexpressbus.com + api.kingexpressbus.com): lax + secure.
+      # Different sites (production: kingexpressbus.com + api-kingexpressbus.minhlong03.site): none + secure.
       # Different sites (Vercel *.vercel.app + Coolify API): none + secure.
       COOKIE_NAME: ${COOKIE_NAME:-keb_session}
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
