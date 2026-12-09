@@ -71,6 +71,19 @@ async def list_bookings_admin(
     return list(result.scalars().all()), total
 
 
+async def attach_trip_start_time(db: AsyncSession, bookings: list[Booking]) -> None:
+    """Expose each booking's trip departure time as `trip_start_time` for admin output."""
+    trip_ids = {b.trip_id for b in bookings}
+    if not trip_ids:
+        return
+    rows = (
+        await db.execute(select(Trip.id, Trip.start_time).where(Trip.id.in_(trip_ids)))
+    ).all()
+    start_by_trip = {trip_id: start for trip_id, start in rows}
+    for booking in bookings:
+        booking.trip_start_time = start_by_trip.get(booking.trip_id)
+
+
 async def count_bookings_by_status(db: AsyncSession) -> dict[str, int]:
     rows = (await db.execute(select(Booking.status, func.count()).group_by(Booking.status))).all()
     counts = {status_val: 0 for status_val in ALL_STATUSES}

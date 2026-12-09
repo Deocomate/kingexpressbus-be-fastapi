@@ -32,6 +32,7 @@ async def admin_list_bookings(
     items, total = await booking_query.list_bookings_admin(
         db, page=page, page_size=page_size, status_filter=status, q=q, upcoming=upcoming
     )
+    await booking_query.attach_trip_start_time(db, items)
     return Paginated(
         items=[booking_out(b) for b in items],
         total=total,
@@ -54,4 +55,5 @@ async def admin_get_booking(
     booking = await booking_query.get_booking_by_id(db, booking_id)
     if booking is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    await booking_query.attach_trip_start_time(db, [booking])
     return booking_out(booking)

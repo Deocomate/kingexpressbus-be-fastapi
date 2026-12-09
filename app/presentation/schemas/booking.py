@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
@@ -45,6 +45,7 @@ class BookingOut(BaseModel):
     booking_code: str
     trip_id: int
     booking_date: date
+    trip_start_time: time | None = None
     customer_name: str
     customer_email: str | None = None
     customer_phone: str | None = None
