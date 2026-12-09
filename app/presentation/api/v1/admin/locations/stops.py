@@ -58,22 +58,16 @@ async def list_stops(
         stmt = stmt.where(Stop.district_id == district_id)
     if province_id is not None:
         stmt = stmt.where(Province.id == province_id)
-    rows, total = await paginate(db, stmt, page=page, page_size=page_size)
-    items = []
-    for row in rows:
-        # row may be Stop ORM or Row tuple
-        if hasattr(row, "district_name"):
-            stop, district_name, prov_id, province_name = row
-            items.append(
-                _stop_out(
-                    stop,
-                    province_id=prov_id,
-                    province_name=province_name,
-                    district_name=district_name,
-                )
-            )
-        else:
-            items.append(StopOut.model_validate(row))
+    rows, total = await paginate(db, stmt, page=page, page_size=page_size, as_rows=True)
+    items = [
+        _stop_out(
+            stop,
+            province_id=prov_id,
+            province_name=province_name,
+            district_name=district_name,
+        )
+        for stop, district_name, prov_id, province_name in rows
+    ]
     return Paginated(items=items, total=total, page=page, page_size=page_size)
 
 
