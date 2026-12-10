@@ -30,6 +30,16 @@ class OfficeRow:
     stop_priority: int
 
 
+@dataclass(frozen=True, slots=True)
+class RouteStopRow:
+    stop_id: int
+    name: str
+    address: str | None
+    stop_type: str
+    district_name: str
+    province_name: str
+
+
 async def get_default_web_profile(db: AsyncSession) -> WebProfile:
     result = await db.execute(
         select(WebProfile).where(WebProfile.is_default.is_(True)).limit(1)
@@ -78,3 +88,26 @@ async def list_route_offices(db: AsyncSession) -> list[OfficeRow]:
             )
         )
     return rows
+
+
+async def list_public_route_stops(db: AsyncSession, route_id: int) -> list[RouteStopRow]:
+    """Pickup/drop-off points of one route, in the admin-defined order."""
+    result = await db.execute(
+        select(RouteStop, Stop, District, Province)
+        .join(Stop, RouteStop.stop_id == Stop.id)
+        .join(District, Stop.district_id == District.id)
+        .join(Province, District.province_id == Province.id)
+        .where(RouteStop.route_id == route_id)
+        .order_by(RouteStop.priority.desc(), RouteStop.id.asc())
+    )
+    return [
+        RouteStopRow(
+            stop_id=int(stop.id),
+            name=stop.name,
+            address=stop.address,
+            stop_type=route_stop.stop_type,
+            district_name=district.name,
+            province_name=province.name,
+        )
+        for route_stop, stop, district, province in result.all()
+    ]

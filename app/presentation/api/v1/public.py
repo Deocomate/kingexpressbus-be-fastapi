@@ -16,6 +16,7 @@ from app.infrastructure.persistence.models import Province, Route, Trip
 from app.presentation.api.v1.public_mappers import (
     build_menu_tree,
     offices_grouped_by_province,
+    route_detail_to_out,
     web_profile_to_out,
 )
 from app.presentation.schemas.public import (
@@ -23,6 +24,7 @@ from app.presentation.schemas.public import (
     OfficeProvinceGroupOut,
     PriceBreakdownOut,
     ProvinceOut,
+    RouteDetailOut,
     RouteListOut,
     TripDetailOut,
     TripSearchItemOut,
@@ -76,13 +78,14 @@ async def list_routes(
     return list(result.scalars().all())
 
 
-@router.get("/routes/{slug}", response_model=RouteListOut)
-async def get_route_by_slug(slug: str, db: DbSession) -> Route:
+@router.get("/routes/{slug}", response_model=RouteDetailOut)
+async def get_route_by_slug(slug: str, db: DbSession) -> RouteDetailOut:
     result = await db.execute(select(Route).where(Route.slug == slug))
     route = result.scalar_one_or_none()
     if route is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Route not found")
-    return route
+    stops = await public_content.list_public_route_stops(db, route.id)
+    return route_detail_to_out(route, stops)
 
 
 @router.get("/trips/search", response_model=list[TripSearchItemOut])

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from app.application.catalog import html_sanitize
-from app.application.website.public_content import OfficeRow
-from app.infrastructure.persistence.models import Menu, WebProfile
+from app.application.website.public_content import OfficeRow, RouteStopRow
+from app.infrastructure.persistence.models import Menu, Route, WebProfile
 from app.presentation.schemas.public import (
     MenuNodeOut,
     OfficeOut,
     OfficeProvinceGroupOut,
+    RouteDetailOut,
+    RouteListOut,
+    RouteStopPublicOut,
     WebProfileOut,
 )
 
@@ -84,3 +87,25 @@ def offices_grouped_by_province(rows: list[OfficeRow]) -> list[OfficeProvinceGro
             )
         )
     return [groups[pid] for pid in order]
+
+
+def route_detail_to_out(route: Route, stops: list[RouteStopRow]) -> RouteDetailOut:
+    base = RouteListOut.model_validate(route).model_dump()
+    return RouteDetailOut(
+        **base,
+        title=route.title,
+        description=route.description,
+        content=html_sanitize.sanitize(route.content),
+        image_list_url=route.image_list_url,
+        stops=[
+            RouteStopPublicOut(
+                stop_id=row.stop_id,
+                name=row.name,
+                address=row.address,
+                stop_type=row.stop_type,
+                district_name=row.district_name,
+                province_name=row.province_name,
+            )
+            for row in stops
+        ],
+    )

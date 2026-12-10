@@ -67,6 +67,25 @@ class RouteListOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RouteStopPublicOut(BaseModel):
+    stop_id: int
+    name: str
+    address: str | None = None
+    stop_type: str
+    district_name: str
+    province_name: str
+
+
+class RouteDetailOut(RouteListOut):
+    """Route page payload: list fields plus admin SEO copy and stops."""
+
+    title: str | None = None
+    description: str | None = None
+    content: str = ""
+    image_list_url: Any = None
+    stops: list[RouteStopPublicOut] = Field(default_factory=list)
+
+
 class PriceBreakdownOut(BaseModel):
     travel_date: str
     base_unit_price: int
