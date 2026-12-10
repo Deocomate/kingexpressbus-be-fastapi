@@ -57,7 +57,7 @@ def test_format_vnd_and_date_and_payment() -> None:
         payment_method_label("online_banking")
         == "Chuyển khoản ngân hàng / Bank transfer"
     )
-    assert "Cash on pickup" in payment_method_label("cash_on_pickup")
+    assert "Thanh toán tại nhà xe/chuyển khoản" in payment_method_label("cash_on_pickup")
 
 
 def test_absolute_url_and_hotel_pickup() -> None:

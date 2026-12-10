@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 
 _PAYMENT_LABELS = {
     "online_banking": "Chuyển khoản ngân hàng / Bank transfer",
-    "cash_on_pickup": "Thanh toán khi lên xe / Cash on pickup",
+    "cash_on_pickup": "Thanh toán tại nhà xe/chuyển khoản / Pay at bus office or bank transfer",
 }
 
 
