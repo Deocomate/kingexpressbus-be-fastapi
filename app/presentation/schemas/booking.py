@@ -65,6 +65,8 @@ class BookingOut(BaseModel):
     payment_method: str
     payment_status: str
     payment_transaction_id: str | None = None
+    payment_expires_at: datetime | None = None
+    payment_expired: bool = False
     notes: str | None = None
     success_url: str | None = None
 
@@ -104,6 +106,7 @@ class PaymentStatusOut(BaseModel):
     status: str | None = None
     payment_method: str | None = None
     payment_status: str | None = None
+    payment_expired: bool = False
 
 
 class SignedSuccessVerifyIn(BaseModel):
@@ -127,6 +130,7 @@ class SepayCheckoutOut(BaseModel):
     account_name: str | None = None
     transfer_content: str
     qr_url: str
+    expires_at: datetime | None = None
 
 
 class BookingAdminUpdateIn(BaseModel):

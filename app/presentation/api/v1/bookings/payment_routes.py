@@ -9,6 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, 
 from fastapi.responses import JSONResponse
 
 from app.application.booking import booking_admin_query as booking_query
+from app.application.booking import payment_expiry
 from app.core.deps import AppSettings, DbSession
 from app.core.rate_limit import client_ip, rate_limiter
 from app.infrastructure.payments import sepay as sepay_svc
@@ -30,9 +31,11 @@ router = APIRouter(tags=["bookings"])
 
 
 @router.get("/payments/status/{code}", response_model=PaymentStatusOut)
-async def payment_status(code: str, request: Request, db: DbSession) -> PaymentStatusOut:
+async def payment_status(
+    code: str, request: Request, db: DbSession, settings: AppSettings
+) -> PaymentStatusOut:
     rate_limiter.hit(f"payment:ip:{client_ip(request)}", limit=60)
-    booking = await booking_query.get_booking_by_code(db, code)
+    booking = await _booking_with_deadline_applied(db, code, settings)
     if booking is None:
         return PaymentStatusOut(found=False)
     return PaymentStatusOut(
@@ -41,7 +44,21 @@ async def payment_status(code: str, request: Request, db: DbSession) -> PaymentS
         status=booking.status,
         payment_method=booking.payment_method,
         payment_status=booking.payment_status,
+        payment_expired=payment_expiry.is_payment_expired(booking),
     )
+
+
+async def _booking_with_deadline_applied(db, code: str, settings):
+    """Load by code; cancel it first if its transfer deadline has passed.
+
+    The mail worker sweeps overdue bookings periodically; doing it here too
+    keeps the payment page exact to the minute.
+    """
+    booking = await booking_query.get_booking_by_code(db, code)
+    if booking is not None and payment_expiry.is_overdue(booking, settings):
+        await payment_expiry.run_payment_expiry(db, settings, booking_id=booking.id)
+        await db.refresh(booking)
+    return booking
 
 
 @router.post("/payments/success-url/verify", response_model=SignedSuccessVerifyOut)
@@ -70,10 +87,12 @@ async def sepay_checkout(
     settings: AppSettings,
 ) -> SepayCheckoutOut | JSONResponse:
     rate_limiter.hit(f"payment:ip:{client_ip(request)}", limit=60)
-    booking = await booking_query.get_booking_by_code(db, code)
+    booking = await _booking_with_deadline_applied(db, code, settings)
     if booking is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
     if booking.status == "cancelled":
+        if payment_expiry.is_payment_expired(booking):
+            raise HTTPException(status.HTTP_410_GONE, detail="Payment expired")
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Booking cancelled")
     if booking.status != "confirmed":
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Booking not confirmed")

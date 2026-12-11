@@ -122,6 +122,13 @@ to the operator's bank account and SePay reports every incoming transaction.
 5. Paid → `payment_status = paid`, `payment_transaction_id = <SePay id>`,
    `payment_success` mail. Replays of the same id are no-ops. Underpayment, a
    non-confirmed booking or a second transfer adds a `[SEPAY_PAYMENT]` note for admin.
+6. Deadline: an unpaid confirmed transfer booking is cancelled
+   `sepay_payment_timeout_minutes` (15) after `confirmed_at`, with a
+   `[PAYMENT_EXPIRED]` note and a `payment_expired` mail. The mail worker sweeps
+   every 30 s, and the checkout/status endpoints apply it on access (checkout then
+   answers 410 `Payment expired`). Checkout returns `expires_at` for the page's
+   countdown; admin booking output carries `payment_expires_at` / `payment_expired`.
+   A transfer arriving after cancellation only adds a refund-check note.
 
 The online option is hidden (`online_payment_enabled = false` publicly) until
 `SEPAY_BANK_NAME`, `SEPAY_BANK_ACCOUNT` and `SEPAY_WEBHOOK_API_KEY` are set.

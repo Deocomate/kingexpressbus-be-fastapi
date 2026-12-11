@@ -5,7 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, status
 
 from app.application.booking import booking_admin_query as booking_query
-from app.core.deps import DbSession
+from app.application.booking import payment_expiry
+from app.core.deps import AppSettings, DbSession
 from app.presentation.api.v1.admin.bookings._shared import booking_out
 from app.presentation.api.v1.admin.deps import AdminUser
 from app.presentation.schemas.admin_common import Paginated
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
 async def admin_list_bookings(
     db: DbSession,
     _admin: AdminUser,
+    settings: AppSettings,
     page: int = 1,
     page_size: int = 25,
     status: str | None = None,
@@ -33,6 +35,7 @@ async def admin_list_bookings(
         db, page=page, page_size=page_size, status_filter=status, q=q, upcoming=upcoming
     )
     await booking_query.attach_trip_start_time(db, items)
+    payment_expiry.attach_payment_state(items, settings)
     return Paginated(
         items=[booking_out(b) for b in items],
         total=total,
@@ -51,9 +54,11 @@ async def admin_get_booking(
     booking_id: int,
     db: DbSession,
     _admin: AdminUser,
+    settings: AppSettings,
 ) -> BookingOut:
     booking = await booking_query.get_booking_by_id(db, booking_id)
     if booking is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
     await booking_query.attach_trip_start_time(db, [booking])
+    payment_expiry.attach_payment_state([booking], settings)
     return booking_out(booking)

@@ -45,6 +45,7 @@ def _online_booking(**overrides):
         payment_log=None,
         notes=None,
         updated_at=None,
+        confirmed_at=None,
     )
     base.update(overrides)
     return SimpleNamespace(**base)

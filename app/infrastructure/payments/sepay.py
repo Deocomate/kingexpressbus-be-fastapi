@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking import booking_notes as notes
+from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import _utcnow
 from app.core.config import Settings
 from app.infrastructure.persistence.models import Booking
@@ -72,6 +73,9 @@ def checkout_info(booking: Booking, settings: Settings) -> dict[str, Any]:
         "account_name": settings.sepay_account_name.strip() or None,
         "transfer_content": content,
         "qr_url": qr_image_url(amount=amount, content=content, settings=settings),
+        "expires_at": payment_expiry.as_utc(
+            payment_expiry.payment_deadline(booking, settings)
+        ),
     }
 
 
@@ -180,12 +184,14 @@ async def handle_sepay_webhook(
         return 200, _OK, None
 
     if booking.status != "confirmed" or booking.payment_method != "online_banking":
-        _note_once(
-            booking,
-            tx_id,
-            f"Nhận {amount_text} khi vé đang {booking.status}/{booking.payment_method}"
-            " — cần xử lý thủ công",
-        )
+        if booking.status == "cancelled":
+            message = f"Nhận {amount_text} sau khi vé đã hủy — kiểm tra hoàn tiền"
+        else:
+            message = (
+                f"Nhận {amount_text} khi vé đang {booking.status}/{booking.payment_method}"
+                " — cần xử lý thủ công"
+            )
+        _note_once(booking, tx_id, message)
         await db.flush()
         return 200, _OK, None
 

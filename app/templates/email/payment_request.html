@@ -9,6 +9,12 @@
   <br>Your seat is available. Please pay now by bank transfer to hold it — you will receive a
   confirmation email as soon as the payment arrives.
 </p>
+<p style="margin:10px 0;padding:12px;font-size:15px;background-color:#fff4e5;border-left:4px solid #ef6c00">
+  <strong>Vui lòng thanh toán trong {{ payment_timeout_minutes }} phút{% if payment_deadline_display %} (trước {{ payment_deadline_display }}){% endif %}.</strong>
+  Quá thời gian này, vé sẽ tự động bị hủy.
+  <br><strong>Please pay within {{ payment_timeout_minutes }} minutes{% if payment_deadline_display %} (before {{ payment_deadline_display }}){% endif %}.</strong>
+  After that the booking is cancelled automatically.
+</p>
 {% if qr_url %}
 <p style="margin:20px 0 10px 0;text-align:center">
   <img src="{{ qr_url }}" alt="VietQR {{ transfer_content }}" width="260" style="width:260px;max-width:100%;height:auto;border:1px solid #e0e0e0;border-radius:6px">

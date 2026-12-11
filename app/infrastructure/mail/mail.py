@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.booking import payment_expiry
 from app.application.booking.booking_notes import extract_hotel_pickup_address
 from app.core.config import Settings
 from app.infrastructure.mail import mail_queue
@@ -114,6 +115,15 @@ async def prepare_mail_details(
             ),
         }
 
+    deadline = payment_expiry.as_utc(payment_expiry.payment_deadline(booking, settings))
+    deadline_display = ""
+    if deadline is not None:
+        try:
+            local = deadline.astimezone(ZoneInfo(settings.app_timezone))
+        except Exception:
+            local = deadline
+        deadline_display = local.strftime("%H:%M %d/%m/%Y")
+
     website_url = settings.frontend_base_url.rstrip("/")
     logo_raw = profile.logo_url if profile else None
     name = booking.customer_name
@@ -157,6 +167,8 @@ async def prepare_mail_details(
         "bank_account_name": transfer.get("bank_account_name", ""),
         "transfer_content": transfer.get("transfer_content", ""),
         "qr_url": transfer.get("qr_url", ""),
+        "payment_timeout_minutes": settings.sepay_payment_timeout_minutes,
+        "payment_deadline_display": deadline_display,
         "cancel_reason": None,
     }
 

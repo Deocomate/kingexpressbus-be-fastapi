@@ -1,4 +1,4 @@
-"""Poll mail_jobs and send via Gmail SMTP."""
+"""Poll mail_jobs and send via Gmail SMTP; also cancel overdue bank-transfer bookings."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import argparse
 import asyncio
 import logging
 import signal
+import time
 
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 
+from app.application.booking import payment_expiry
 from app.core.config import get_settings
 from app.infrastructure.mail import mail_queue
 from app.infrastructure.persistence.session import AsyncSessionLocal
@@ -20,6 +22,8 @@ logging.basicConfig(
 logger = logging.getLogger("mail_worker")
 
 _stop = False
+# How often to look for confirmed bank-transfer bookings past their deadline.
+EXPIRY_SWEEP_SECONDS = 30.0
 
 
 def _handle_stop(*_args: object) -> None:
@@ -35,9 +39,14 @@ async def run_worker(*, sleep_seconds: float, once: bool) -> None:
         settings.mail_queue_inline,
         settings.mail_max_attempts,
     )
+    next_sweep = 0.0
     while not _stop:
         claimed = False
         try:
+            if time.monotonic() >= next_sweep:
+                next_sweep = time.monotonic() + EXPIRY_SWEEP_SECONDS
+                async with AsyncSessionLocal() as session:
+                    await payment_expiry.run_payment_expiry(session, settings)
             async with AsyncSessionLocal() as session:
                 claimed = await mail_queue.process_one_available(
                     session, settings=settings

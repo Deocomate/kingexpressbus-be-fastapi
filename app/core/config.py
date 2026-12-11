@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     sepay_webhook_api_key: str = ""  # my.sepay.vn webhook → Security: API Key
     sepay_payment_prefix: str = "KEB"
     sepay_qr_base_url: str = "https://qr.sepay.vn/img"
+    # Minutes a confirmed bank-transfer booking stays payable before it is
+    # cancelled automatically (counted from admin confirmation).
+    sepay_payment_timeout_minutes: int = 15
 
     mail_host: str = "smtp.gmail.com"
     mail_port: int = 587
