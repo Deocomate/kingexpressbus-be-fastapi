@@ -1,239 +1,212 @@
-"""SePay checkout signature + IPN handling.
+"""SePay bank-transfer automation (my.sepay.vn): VietQR checkout + webhook.
 
-Slightly over the ~200-line guideline (234) intentionally: signing and IPN
-verification share the same HMAC secret handling and are one cohesive protocol
-concern, not a natural split boundary.
+The customer transfers to our own bank account using a VietQR whose memo holds
+``{prefix}{booking_code}``. SePay watches the account and POSTs every incoming
+transaction to our webhook (``Authorization: Apikey <key>``); we match the memo
+back to a booking and mark it paid.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import hmac
-import html
 import logging
+import re
 from typing import Any
+from urllib.parse import urlencode
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.booking import booking_notes as notes
 from app.application.booking.booking_shared import _utcnow
 from app.core.config import Settings
 from app.infrastructure.persistence.models import Booking
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_SIGN_FIELDS = (
-    "order_amount",
-    "merchant",
-    "currency",
-    "operation",
-    "order_description",
-    "order_invoice_number",
-    "customer_id",
-    "payment_method",
-    "success_url",
-    "error_url",
-    "cancel_url",
-)
+BOOKING_CODE_LENGTH = 16
+# VietinBank personal/household accounts only reach SePay when the memo
+# contains "SEVQR" (SePay QR docs).
+_SEVQR_BANKS = {"vietinbank", "icb", "ctg", "970415"}
+_OK = {"success": True}
 
 
-def sign_fields(fields: dict[str, Any], secret_key: str) -> str:
-    """Doc algorithm: join allowed fields in order, HMAC-SHA256, base64."""
-    signed: list[str] = []
-    for field in ALLOWED_SIGN_FIELDS:
-        if field not in fields:
-            continue
-        signed.append(f"{field}={fields[field]}")
-    signed_string = ",".join(signed)
-    digest = hmac.new(
-        secret_key.encode("utf-8"),
-        signed_string.encode("utf-8"),
-        hashlib.sha256,
-    ).digest()
-    return base64.b64encode(digest).decode("ascii")
+def transfer_content(booking_code: str, settings: Settings) -> str:
+    content = f"{settings.sepay_payment_prefix}{booking_code}"
+    if settings.sepay_bank_name.strip().lower() in _SEVQR_BANKS:
+        content = f"SEVQR {content}"
+    return content
 
 
-def signed_string_for_fields(fields: dict[str, Any]) -> str:
-    """Expose the pre-HMAC string for golden-vector tests."""
-    parts: list[str] = []
-    for field in ALLOWED_SIGN_FIELDS:
-        if field not in fields:
-            continue
-        parts.append(f"{field}={fields[field]}")
-    return ",".join(parts)
+def qr_image_url(*, amount: int, content: str, settings: Settings) -> str:
+    query = urlencode(
+        {
+            "acc": settings.sepay_bank_account.strip(),
+            "bank": settings.sepay_bank_name.strip(),
+            "amount": str(int(amount)),
+            "des": content,
+            "template": "compact",
+        }
+    )
+    return f"{settings.sepay_qr_base_url}?{query}"
 
 
-def verify_ipn_secret(header_secret: str | None, secret_key: str) -> bool:
-    if not secret_key or not isinstance(header_secret, str):
-        return False
-    return hmac.compare_digest(secret_key, header_secret)
-
-
-def normalize_amount(amount: Any) -> int:
-    try:
-        return round(float(amount))
-    except (TypeError, ValueError):
-        return 0
-
-
-def checkout_init_url(settings: Settings) -> str:
-    if settings.sepay_checkout_url:
-        return settings.sepay_checkout_url
-    if settings.sepay_environment == "production":
-        return "https://pay.sepay.vn/v1/checkout/init"
-    return "https://pay-sandbox.sepay.vn/v1/checkout/init"
-
-
-def build_checkout_fields(
-    booking: Booking,
-    settings: Settings,
-) -> dict[str, str]:
-    code = booking.booking_code
-    base = settings.frontend_base_url.rstrip("/")
-    return {
-        "merchant": settings.sepay_merchant_id,
-        "currency": "VND",
-        "payment_method": "BANK_TRANSFER",
-        "order_amount": str(int(booking.total_price)),
-        "operation": "PURCHASE",
-        "order_description": f"Thanh toan ve xe King Express Bus - Code: {code}",
-        "order_invoice_number": code,
-        "success_url": f"{base}/dat-ve/sepay/thanh-cong/{code}",
-        "error_url": f"{base}/dat-ve/sepay/that-bai/{code}",
-        "cancel_url": f"{base}/dat-ve/sepay/huy/{code}",
-    }
-
-
-def create_checkout_html(booking: Booking, settings: Settings) -> str:
+def checkout_info(booking: Booking, settings: Settings) -> dict[str, Any]:
+    """Bank-transfer instructions for a confirmed, unpaid online booking."""
+    if not settings.sepay_enabled:
+        raise PermissionError("Bank transfer payment is not configured")
     if booking.status != "confirmed":
-        raise PermissionError("Booking must be confirmed for SePay checkout")
+        raise PermissionError("Booking must be confirmed before payment")
     if booking.payment_method != "online_banking":
         raise PermissionError("Booking payment method must be online_banking")
     if booking.payment_status == "paid":
         raise PermissionError("Booking is already paid")
 
-    fields = build_checkout_fields(booking, settings)
-    signature = sign_fields(fields, settings.sepay_secret_key)
-    action = html.escape(checkout_init_url(settings), quote=True)
+    amount = int(booking.total_price)
+    content = transfer_content(booking.booking_code, settings)
+    return {
+        "booking_code": booking.booking_code,
+        "amount": amount,
+        "bank_name": settings.sepay_bank_name.strip(),
+        "account_number": settings.sepay_bank_account.strip(),
+        "account_name": settings.sepay_account_name.strip() or None,
+        "transfer_content": content,
+        "qr_url": qr_image_url(amount=amount, content=content, settings=settings),
+    }
 
-    # Hidden input order matches documented sample form
-    order = [
-        "merchant",
-        "currency",
-        "payment_method",
-        "order_amount",
-        "operation",
-        "order_description",
-        "order_invoice_number",
-        "success_url",
-        "error_url",
-        "cancel_url",
-    ]
-    inputs: list[str] = []
-    for key in order:
-        val = html.escape(str(fields[key]), quote=True)
-        inputs.append(f'<input type="hidden" name="{key}" value="{val}" />')
-    inputs.append(
-        f'<input type="hidden" name="signature" value="{html.escape(signature, quote=True)}" />'
+
+def verify_webhook_auth(authorization: str | None, settings: Settings) -> bool:
+    key = settings.sepay_webhook_api_key.strip()
+    if not key or not isinstance(authorization, str):
+        return False
+    return hmac.compare_digest(authorization.strip(), f"Apikey {key}")
+
+
+def extract_booking_codes(payload: dict[str, Any], prefix: str) -> list[str]:
+    """Find ``{prefix}{16 chars}`` in the SePay code / memo / bank description.
+
+    Banks may change case or strip separators, so compare on upper-case
+    alphanumerics only.
+    """
+    pattern = re.compile(re.escape(prefix.upper()) + rf"([A-Z0-9]{{{BOOKING_CODE_LENGTH}}})")
+    found: list[str] = []
+    for field in ("code", "content", "description"):
+        value = payload.get(field)
+        if not isinstance(value, str):
+            continue
+        compact = re.sub(r"[^A-Z0-9]", "", value.upper())
+        for match in pattern.finditer(compact):
+            if match.group(1) not in found:
+                found.append(match.group(1))
+    return found
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _note_once(booking: Booking, tx_id: str, message: str) -> None:
+    tag = f"GD {tx_id}"
+    if notes.notes_contain(booking.notes, tag):
+        return
+    booking.notes = notes.append_note(
+        booking.notes, f"{notes.NOTE_SEPAY_PAYMENT_PREFIX}{message} ({tag})"
     )
-    body = "\n".join(inputs)
-    return (
-        f'<form id="sepay-checkout-form" method="POST" action="{action}">\n'
-        f"{body}\n"
-        f"</form>"
-    )
+    booking.updated_at = _utcnow()
 
 
-async def handle_sepay_ipn(
+async def handle_sepay_webhook(
     db: AsyncSession,
     *,
     payload: dict[str, Any],
-    header_secret: str | None,
+    authorization: str | None,
     settings: Settings,
 ) -> tuple[int, dict[str, Any], int | None]:
-    """Return (http_status, body, booking_id_for_approval_mail)."""
-    if not verify_ipn_secret(header_secret, settings.sepay_secret_key):
-        logger.warning("SePay IPN rejected because the secret key is invalid.")
-        return 401, {"error": "Unauthorized"}, None
+    """Return (http_status, body, booking_id_for_payment_success_mail).
 
-    if payload.get("notification_type") != "ORDER_PAID":
-        return 200, {"success": True}, None
+    SePay treats only HTTP 200/201 with ``{"success": true}`` as delivered, so
+    every authenticated request is acknowledged — including ones we ignore —
+    to stop retries for transactions that are not ours.
+    """
+    if not verify_webhook_auth(authorization, settings):
+        logger.warning("SePay webhook rejected: invalid API key.")
+        return 401, {"success": False, "message": "Unauthorized"}, None
 
-    order = payload.get("order") or {}
-    transaction = payload.get("transaction") or {}
-    invoice_number = order.get("order_invoice_number")
-    transaction_id = transaction.get("transaction_id")
-    transaction_amount = normalize_amount(transaction.get("transaction_amount"))
-    order_amount = normalize_amount(order.get("order_amount"))
-    paid_amount = transaction_amount if transaction_amount > 0 else order_amount
+    tx_id = str(payload.get("id") or "")
+    if payload.get("transferType") != "in":
+        return 200, _OK, None
 
-    if not isinstance(invoice_number, str) or invoice_number == "":
-        logger.warning(
-            "SePay IPN skipped because order invoice number is missing.",
-            extra={"transaction_id": transaction_id},
-        )
-        return 200, {"success": True}, None
+    account = settings.sepay_bank_account.strip()
+    received_on = {
+        str(payload.get("accountNumber") or "").strip(),
+        str(payload.get("subAccount") or "").strip(),
+    }
+    if account and account not in received_on:
+        logger.info("SePay webhook ignored: other bank account.", extra={"tx": tx_id})
+        return 200, _OK, None
 
-    booking_id_for_mail: int | None = None
+    amount = _to_int(payload.get("transferAmount"))
+    codes = extract_booking_codes(payload, settings.sepay_payment_prefix)
+    if amount <= 0 or not codes:
+        logger.info("SePay webhook ignored: no booking code.", extra={"tx": tx_id})
+        return 200, _OK, None
+
     booking = (
         await db.execute(
             select(Booking)
-            .where(Booking.booking_code == invoice_number)
+            .where(Booking.booking_code.in_(codes))
+            .limit(1)
             .with_for_update()
         )
     ).scalar_one_or_none()
-
     if booking is None:
         logger.warning(
-            "SePay IPN skipped because booking was not found.",
-            extra={"booking_code": invoice_number, "transaction_id": transaction_id},
+            "SePay webhook: booking not found.", extra={"codes": codes, "tx": tx_id}
         )
-        return 200, {"success": True}, None
+        return 200, _OK, None
 
-    if int(booking.total_price) != paid_amount:
-        logger.warning(
-            "SePay IPN skipped because payment amount does not match booking total.",
-            extra={
-                "booking_id": booking.id,
-                "booking_total": int(booking.total_price),
-                "paid_amount": paid_amount,
-            },
-        )
-        return 200, {"success": True}, None
-
-    if booking.status != "confirmed":
-        logger.warning(
-            "SePay IPN skipped because booking is not confirmed for payment.",
-            extra={"booking_id": booking.id, "booking_status": booking.status},
-        )
-        return 200, {"success": True}, None
-
-    if booking.payment_method != "online_banking":
-        logger.warning(
-            "SePay IPN ignored: wrong payment method",
-            extra={"booking_id": booking.id, "payment_method": booking.payment_method},
-        )
-        return 200, {"success": True}, None
-
+    amount_text = f"{amount:,}".replace(",", ".") + "đ"
     if booking.payment_status == "paid":
-        return 200, {"success": True}, None
+        if booking.payment_transaction_id != tx_id:
+            _note_once(
+                booking,
+                tx_id,
+                f"Nhận thêm {amount_text} cho vé đã thanh toán — kiểm tra hoàn tiền",
+            )
+            await db.flush()
+        return 200, _OK, None
+
+    if booking.status != "confirmed" or booking.payment_method != "online_banking":
+        _note_once(
+            booking,
+            tx_id,
+            f"Nhận {amount_text} khi vé đang {booking.status}/{booking.payment_method}"
+            " — cần xử lý thủ công",
+        )
+        await db.flush()
+        return 200, _OK, None
+
+    total = int(booking.total_price)
+    if amount < total:
+        _note_once(
+            booking,
+            tx_id,
+            f"Nhận {amount_text}, thiếu so với tổng {total:,}đ".replace(",", ".")
+            + " — cần xử lý thủ công",
+        )
+        await db.flush()
+        return 200, _OK, None
 
     booking.payment_status = "paid"
-    booking.payment_transaction_id = (
-        transaction_id if isinstance(transaction_id, str) else None
-    )
+    booking.payment_transaction_id = tx_id or None
     booking.payment_log = payload
     booking.updated_at = _utcnow()
     await db.flush()
-    booking_id_for_mail = int(booking.id)
-
     logger.info(
-        "SePay IPN marked booking as paid.",
-        extra={
-            "booking_id": booking_id_for_mail,
-            "booking_code": invoice_number,
-            "transaction_id": transaction_id,
-        },
+        "SePay webhook marked booking as paid.",
+        extra={"booking_id": booking.id, "tx": tx_id, "amount": amount},
     )
-    return 200, {"success": True}, booking_id_for_mail
+    return 200, _OK, int(booking.id)

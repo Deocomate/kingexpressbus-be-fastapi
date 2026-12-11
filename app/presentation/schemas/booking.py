@@ -118,8 +118,15 @@ class SignedSuccessVerifyOut(BaseModel):
 
 
 class SepayCheckoutOut(BaseModel):
+    """Bank-transfer instructions (VietQR) for a confirmed online booking."""
+
     booking_code: str
-    html_form: str
+    amount: int
+    bank_name: str
+    account_number: str
+    account_name: str | None = None
+    transfer_content: str
+    qr_url: str
 
 
 class BookingAdminUpdateIn(BaseModel):

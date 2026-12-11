@@ -1,4 +1,4 @@
-"""Public payment status + SePay checkout/return/IPN endpoints."""
+"""Public payment status + SePay bank-transfer checkout/return/webhook endpoints."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def verify_success_url(
 
 
 @router.get("/payments/sepay/checkout/{code}", response_model=SepayCheckoutOut)
-async def sepay_checkout_html(
+async def sepay_checkout(
     code: str,
     request: Request,
     db: DbSession,
@@ -84,10 +84,10 @@ async def sepay_checkout_html(
             content={"already_paid": True, "success_url": url},
         )
     try:
-        html_form = sepay_svc.create_checkout_html(booking, settings)
+        info = sepay_svc.checkout_info(booking, settings)
     except PermissionError as exc:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-    return SepayCheckoutOut(booking_code=code, html_form=html_form)
+    return SepayCheckoutOut(**info)
 
 
 @router.get("/payments/sepay/return/{code}")
@@ -128,26 +128,29 @@ async def sepay_return(
     }
 
 
-@router.post("/payments/sepay/ipn")
-async def sepay_ipn(
+@router.post("/payments/sepay/webhook")
+async def sepay_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
     db: DbSession,
     settings: AppSettings,
-    x_secret_key: Annotated[str | None, Header(alias="X-Secret-Key")] = None,
+    authorization: Annotated[str | None, Header()] = None,
 ) -> JSONResponse:
-    rate_limiter.hit(f"payment:ip:{client_ip(request)}", limit=60)
-    payload = await request.json()
-    http_status, body, mail_id = await sepay_svc.handle_sepay_ipn(
+    """my.sepay.vn → Webhooks (Security: API Key). Called by SePay servers."""
+    try:
+        payload = await request.json()
+    except ValueError:
+        payload = {}
+    http_status, body, paid_id = await sepay_svc.handle_sepay_webhook(
         db,
         payload=payload if isinstance(payload, dict) else {},
-        header_secret=x_secret_key,
+        authorization=authorization,
         settings=settings,
     )
     if http_status == 200:
         await db.commit()
-        if mail_id is not None:
-            background_tasks.add_task(bg_mail, mail_id, "approval", settings)
+        if paid_id is not None:
+            background_tasks.add_task(bg_mail, paid_id, "payment_success", settings)
     else:
         await db.rollback()
     return JSONResponse(status_code=http_status, content=body)

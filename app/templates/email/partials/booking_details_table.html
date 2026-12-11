@@ -45,6 +45,9 @@
   </tr>
   <tr style="background-color:#f5faff">
     <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Thanh toán (Payment)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">{{ payment_method_label }}</td>
+    <td style="padding:12px;border:1px solid #e0e0e0">
+      {{ payment_method_label }}
+      {% if payment_status == 'paid' %}<strong style="color:#2e7d32"> — Đã thanh toán / Paid</strong>{% endif %}
+    </td>
   </tr>
 </table>

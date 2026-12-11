@@ -25,6 +25,7 @@ from app.application.booking.booking_shared import (
 )
 from app.application.booking.pricing import resolve_effective_price
 from app.application.booking.seats import available_seats
+from app.core.config import get_settings
 from app.infrastructure.persistence.models import (
     Booking,
     Bus,
@@ -39,7 +40,10 @@ logger = logging.getLogger(__name__)
 
 
 async def _ensure_online_payment_enabled(db: AsyncSession) -> None:
-    """Reject online_banking when the default web profile has it disabled."""
+    """Reject online_banking when SePay is not configured or the default web
+    profile has it disabled."""
+    if not get_settings().sepay_enabled:
+        raise BookingError("Online payment is disabled")
     result = await db.execute(
         select(WebProfile).where(WebProfile.is_default.is_(True)).limit(1)
     )

@@ -103,7 +103,49 @@ def test_payment_request_includes_pay_link() -> None:
     subject, html = render_booking_mail("payment_request", _details())
     assert "Payment Request" in subject
     assert "chuyen-huong-sepay/BCIGHXHG2DOC5XS8" in html
-    assert "Thanh toán ngay" in html
+    assert "Thanh toán giữ chỗ ngay" in html
+    assert "qr.sepay.vn" not in html  # no QR block without bank details
+
+
+def test_payment_request_includes_qr_and_bank_details() -> None:
+    _, html = render_booking_mail(
+        "payment_request",
+        _details(
+            qr_url="https://qr.sepay.vn/img?acc=0123456789&bank=MBBank",
+            bank_name="MBBank",
+            bank_account="0123456789",
+            bank_account_name="KING EXPRESS BUS",
+            transfer_content="KEBBCIGHXHG2DOC5XS8",
+        ),
+    )
+    assert "https://qr.sepay.vn/img?acc=0123456789&amp;bank=MBBank" in html
+    assert "0123456789" in html
+    assert "KEBBCIGHXHG2DOC5XS8" in html
+    assert "KING EXPRESS BUS" in html
+
+
+def test_cash_approval_asks_payment_within_24h() -> None:
+    _, html = render_booking_mail(
+        "approval",
+        _details(
+            payment_method="cash_on_pickup",
+            payment_status="unpaid",
+            web_address="12 Hàng Bạc, Hà Nội",
+            zalo_url="https://zalo.me/0924300366",
+        ),
+    )
+    assert "24 giờ" in html
+    assert "12 Hàng Bạc, Hà Nội" in html
+    assert "https://zalo.me/0924300366" in html
+
+
+def test_payment_success_mail() -> None:
+    subject, html = render_booking_mail(
+        "payment_success", _details(payment_status="paid")
+    )
+    assert "Seat Reserved" in subject
+    assert "đã được giữ" in html
+    assert "Đã thanh toán / Paid" in html
 
 
 def test_approval_and_cancellation() -> None:

@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.infrastructure.mail import mail_queue
 from app.infrastructure.mail.mail_formatters import (
     absolute_url,
+    booking_mail_recipients,
     customer_display,
     format_booking_date,
     format_vnd,
@@ -49,6 +50,7 @@ async def _web_profile_bits(db: AsyncSession, settings: Settings) -> dict[str, A
     return {
         "web_title": (profile.title if profile else None) or "King Express Bus",
         "web_phone": (profile.hotline or profile.phone) if profile else None,
+        "web_email": profile.email if profile else None,
         "logo_url": absolute_url(profile.logo_url if profile else None, settings.frontend_base_url),
         "website_url": settings.frontend_base_url.rstrip("/"),
         "copyright_year": _copyright_year(settings),
@@ -135,13 +137,15 @@ async def queue_service_booking_mail(
     if cancel_reason:
         details["cancel_reason"] = cancel_reason
 
-    email = details.get("customer_email")
-    if not email:
+    recipients = booking_mail_recipients(
+        details.get("customer_email"),
+        admin_email=settings.admin_notify_email,
+        profile_email=details.get("web_email"),
+        mail_from=settings.mail_from,
+    )
+    if not recipients:
         logger.error("Cannot send %s mail: missing customer email", service_kind)
         return False
-    recipients = [str(email)]
-    if settings.admin_notify_email:
-        recipients.append(settings.admin_notify_email)
 
     try:
         subject, html = render_service_booking_mail(kind, details)

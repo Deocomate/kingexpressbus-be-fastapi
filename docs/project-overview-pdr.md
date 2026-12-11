@@ -21,7 +21,7 @@ Hệ thống tuân thủ nghiêm ngặt nguyên lý **Clean Architecture**, phâ
 - **Xác thực Đơn hàng**: Sinh mã vé duy nhất (`booking_code`), lưu vết trạng thái (`UNPAID`, `PAID`, `CANCELLED`).
 
 ### 2.3. Cổng Thanh toán SePay VietQR (Payment Reconciliation)
-- **Tích hợp SePay Webhook**: Tiếp nhận notification chuyển khoản ngân hàng từ SePay qua API endpoint `/api/v1/payments/sepay-webhook`.
+- **Tích hợp SePay Webhook**: Tiếp nhận notification chuyển khoản ngân hàng từ SePay qua API endpoint `/api/v1/payments/sepay/webhook`.
 - **Khớp đơn tự động**: Phân tích nội dung chuyển khoản (`KINGEXPRESS <MÃ_VÉ>`), tìm kiếm đơn hàng tương ứng, xác minh số tiền khớp khớp và cập nhật vé sang trạng thái `PAID`.
 
 ### 2.4. Khách sạn & Tour Du lịch (Hotels & Tours Catalog)

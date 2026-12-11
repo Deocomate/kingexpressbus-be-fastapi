@@ -106,9 +106,22 @@ sequenceDiagram
 
 ## 4. SePay Payment Webhook Reconciliation
 
-1. Khách hàng thực hiện chuyển khoản bằng mã QR VietQR chứa cú pháp `KINGEXPRESS <MÃ_VÉ>`.
-2. SePay Gateway phát hiện giao dịch thành công trên biến động số dư ngân hàng.
-3. SePay phát webhook `POST /api/v1/payments/sepay-webhook` tới Backend FastAPI.
-4. Handler trích xuất nội dung giao dịch, tìm bản ghi `Booking` tương ứng theo `booking_code`.
-5. Kiểm tra số tiền chuyển khớp với `total_amount` của đơn vé.
-6. Cập nhật `payment_status = 'PAID'`, tự động enqueue mail xác nhận vé đã thanh toán vào `mail_jobs`.
+Bank transfer through my.sepay.vn (no payment gateway): the money goes straight
+to the operator's bank account and SePay reports every incoming transaction.
+
+1. Admin confirms a pending `online_banking` booking → `payment_request` mail with
+   VietQR, bank details and the link `/dat-ve/chuyen-huong-sepay/<booking_code>`.
+2. The page loads `GET /api/v1/payments/sepay/checkout/<code>` (QR, account, amount,
+   memo `KEB<booking_code>`; VietinBank adds `SEVQR`) and polls
+   `GET /api/v1/payments/status/<code>`.
+3. SePay calls `POST /api/v1/payments/sepay/webhook` with
+   `Authorization: Apikey <SEPAY_WEBHOOK_API_KEY>`; the handler always answers
+   `{"success": true}` to authenticated calls so SePay stops retrying.
+4. The handler ignores money-out and other accounts, finds `KEB` + 16-char code in
+   `code`/`content`/`description`, locks the booking and checks amount ≥ total.
+5. Paid → `payment_status = paid`, `payment_transaction_id = <SePay id>`,
+   `payment_success` mail. Replays of the same id are no-ops. Underpayment, a
+   non-confirmed booking or a second transfer adds a `[SEPAY_PAYMENT]` note for admin.
+
+The online option is hidden (`online_payment_enabled = false` publicly) until
+`SEPAY_BANK_NAME`, `SEPAY_BANK_ACCOUNT` and `SEPAY_WEBHOOK_API_KEY` are set.

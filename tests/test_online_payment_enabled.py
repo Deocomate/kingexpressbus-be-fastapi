@@ -13,7 +13,22 @@ from app.application.booking.booking_creation import (
 )
 from app.application.booking.booking_shared import BookingError
 
+from app.core.config import Settings
+
 pytestmark = pytest.mark.asyncio
+
+SEPAY_ON = Settings(
+    sepay_bank_name="MBBank",
+    sepay_bank_account="0123456789",
+    sepay_webhook_api_key="key",
+)
+
+
+@pytest.fixture(autouse=True)
+def _sepay_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.application.booking.booking_creation.get_settings", lambda: SEPAY_ON
+    )
 
 
 def _db_returning_profile(profile) -> AsyncMock:
@@ -56,3 +71,14 @@ async def test_create_booking_rejects_online_when_disabled() -> None:
             total_price=100000,
             payment_method="online_banking",
         )
+
+
+async def test_ensure_online_payment_rejects_when_sepay_unconfigured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.application.booking.booking_creation.get_settings", lambda: Settings()
+    )
+    db = _db_returning_profile(SimpleNamespace(online_payment_enabled=True))
+    with pytest.raises(BookingError, match="Online payment is disabled"):
+        await _ensure_online_payment_enabled(db)

@@ -1,31 +1,52 @@
-# Backend — Coolify / Docker Desktop production stack
-# mysql healthy → api (migrate + serve) → mail_worker (waits for api healthy)
+# Backend — Coolify / Docker production stack
+# mysql healthy → api (secrets + migrate + serve) → mail_worker (waits for api)
 #
-# DB_PASSWORD is baked into mysql_data on FIRST start only.
-# If you change DB_PASSWORD in Coolify after that → Access denied (1045).
-# Fix: Storages → delete `mysql_data` → redeploy (wipes DB data).
+# Nothing is required. Generated once into the `app_secrets` volume:
+#   db_password (mysql), jwt_secret + success_url_signing_key (api entrypoint).
+# Derived by the app: cookie Secure/SameSite, CORS, mail sender, admin email.
+# Coolify writes every variable it holds into the env_file, and those win
+# over generated/derived values — keep DB_PASSWORD for an existing database.
 #
-# ${VAR} appear in Coolify Environment Variables UI.
+# Fill only what you use (Coolify → Environment Variables):
+#   MAIL_USERNAME / MAIL_PASSWORD                        → booking emails
+#   SEPAY_BANK_NAME / SEPAY_BANK_ACCOUNT / SEPAY_WEBHOOK_API_KEY
+#                                                        → bank transfer (my.sepay.vn)
 
 services:
   mysql:
     image: mysql:8.0
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # DB_PASSWORD when given (existing databases keep their password),
+    # otherwise generated on first start and reused afterwards.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        f=/run/keb-secrets/db_password
+        if [ -n "$$DB_PASSWORD" ]; then
+          printf '%s' "$$DB_PASSWORD" > "$$f"
+        elif [ ! -s "$$f" ]; then
+          tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32 > "$$f"
+          echo "Generated database password in $$f"
+        fi
+        chmod 644 "$$f"
+        MYSQL_PASSWORD="$$(cat "$$f")"
+        MYSQL_ROOT_PASSWORD="$$MYSQL_PASSWORD"
+        export MYSQL_PASSWORD MYSQL_ROOT_PASSWORD
+        exec docker-entrypoint.sh mysqld --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     environment:
+      DB_PASSWORD: ${DB_PASSWORD:-}
       MYSQL_DATABASE: ${DB_DATABASE:-db_kingexpressbus}
       MYSQL_USER: ${DB_USERNAME:-keb}
-      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - mysql_data:/var/lib/mysql
+      - app_secrets:/run/keb-secrets
     expose:
       - "3306"
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent",
-        ]
+      # Exit code 0 means the server answers (even "access denied"); TCP to
+      # 127.0.0.1 fails while the init-only server runs with skip-networking.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -39,55 +60,31 @@ services:
     env_file:
       - .env
     environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_DATABASE: ${DB_DATABASE:-db_kingexpressbus}
       DB_USERNAME: ${DB_USERNAME:-keb}
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      SECRETS_DIR: /run/keb-secrets
       UPLOAD_ROOT: /data/uploads
       RUN_MIGRATIONS: "1"
-
-      JWT_SECRET: ${JWT_SECRET}
-      SUCCESS_URL_SIGNING_KEY: ${SUCCESS_URL_SIGNING_KEY}
-
-      # Cookie session for browser login (FE ↔ API).
-      # Same site (e.g. kingexpressbus.com + api.kingexpressbus.com): lax + secure.
-      # Different sites (production: kingexpressbus.com + api-kingexpressbus.minhlong03.site): none + secure.
-      # Different sites (Vercel *.vercel.app + Coolify API): none + secure.
-      COOKIE_NAME: ${COOKIE_NAME:-keb_session}
-      COOKIE_SECURE: "${COOKIE_SECURE:-true}"
-      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
-
-      # Exact FE origins when using credentialed cookies (prefer over *).
-      CORS_ORIGINS: "${CORS_ORIGINS:-https://kingexpressbus.com,https://www.kingexpressbus.com}"
-
-      # Rate limiting: proxies appending X-Forwarded-For (Cloudflare + Traefik = 2).
-      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
-      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}
+      MAIL_QUEUE_INLINE: "false"
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://kingexpressbus.com}
-      SUCCESS_PATH_TEMPLATE: ${SUCCESS_PATH_TEMPLATE:-/dat-ve/thanh-cong/{booking}}
-      HOTEL_SUCCESS_PATH_TEMPLATE: ${HOTEL_SUCCESS_PATH_TEMPLATE:-/khach-san/dat-phong/thanh-cong/{booking}}
-      TOUR_SUCCESS_PATH_TEMPLATE: ${TOUR_SUCCESS_PATH_TEMPLATE:-/tour/dat-tour/thanh-cong/{booking}}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-https://api-kingexpressbus.minhlong03.site}
 
-      SEPAY_ENVIRONMENT: ${SEPAY_ENVIRONMENT:-production}
-      SEPAY_MERCHANT_ID: ${SEPAY_MERCHANT_ID}
-      SEPAY_SECRET_KEY: ${SEPAY_SECRET_KEY}
-      SEPAY_CHECKOUT_URL: ${SEPAY_CHECKOUT_URL:-https://pay.sepay.vn/v1/checkout/init}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
 
-      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
-      MAIL_PORT: ${MAIL_PORT:-587}
-      MAIL_USERNAME: ${MAIL_USERNAME}
-      MAIL_PASSWORD: ${MAIL_PASSWORD}
-      MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
-      MAIL_FROM: ${MAIL_FROM}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-King Express Bus}
-      ADMIN_NOTIFY_EMAIL: ${ADMIN_NOTIFY_EMAIL}
-      MAIL_MAX_ATTEMPTS: ${MAIL_MAX_ATTEMPTS:-3}
-      MAIL_QUEUE_INLINE: ${MAIL_QUEUE_INLINE:-false}
+      SEPAY_BANK_NAME: ${SEPAY_BANK_NAME:-}
+      SEPAY_BANK_ACCOUNT: ${SEPAY_BANK_ACCOUNT:-}
+      SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:-}
+      SEPAY_WEBHOOK_API_KEY: ${SEPAY_WEBHOOK_API_KEY:-}
     expose:
       - "8000"
     volumes:
       - uploads_data:/data/uploads
+      - app_secrets:/run/keb-secrets
     depends_on:
       mysql:
         condition: service_healthy
@@ -107,44 +104,26 @@ services:
     env_file:
       - .env
     environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_DATABASE: ${DB_DATABASE:-db_kingexpressbus}
       DB_USERNAME: ${DB_USERNAME:-keb}
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-
-      JWT_SECRET: ${JWT_SECRET}
-      SUCCESS_URL_SIGNING_KEY: ${SUCCESS_URL_SIGNING_KEY}
-
-      CORS_ORIGINS: "${CORS_ORIGINS:-https://kingexpressbus.com,https://www.kingexpressbus.com}"
-      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://kingexpressbus.com}
-      SUCCESS_PATH_TEMPLATE: ${SUCCESS_PATH_TEMPLATE:-/dat-ve/thanh-cong/{booking}}
-      HOTEL_SUCCESS_PATH_TEMPLATE: ${HOTEL_SUCCESS_PATH_TEMPLATE:-/khach-san/dat-phong/thanh-cong/{booking}}
-      TOUR_SUCCESS_PATH_TEMPLATE: ${TOUR_SUCCESS_PATH_TEMPLATE:-/tour/dat-tour/thanh-cong/{booking}}
-
-      SEPAY_ENVIRONMENT: ${SEPAY_ENVIRONMENT:-production}
-      SEPAY_MERCHANT_ID: ${SEPAY_MERCHANT_ID}
-      SEPAY_SECRET_KEY: ${SEPAY_SECRET_KEY}
-      SEPAY_CHECKOUT_URL: ${SEPAY_CHECKOUT_URL:-https://pay.sepay.vn/v1/checkout/init}
-
-      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
-      MAIL_PORT: ${MAIL_PORT:-587}
-      MAIL_USERNAME: ${MAIL_USERNAME}
-      MAIL_PASSWORD: ${MAIL_PASSWORD}
-      MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
-      MAIL_FROM: ${MAIL_FROM}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-King Express Bus}
-      ADMIN_NOTIFY_EMAIL: ${ADMIN_NOTIFY_EMAIL}
-      MAIL_MAX_ATTEMPTS: ${MAIL_MAX_ATTEMPTS:-3}
-      MAIL_QUEUE_INLINE: ${MAIL_QUEUE_INLINE:-false}
+      SECRETS_DIR: /run/keb-secrets
+      RUN_MIGRATIONS: "0"
+      MAIL_QUEUE_INLINE: "false"
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+    volumes:
+      - app_secrets:/run/keb-secrets:ro
     depends_on:
-      mysql:
-        condition: service_healthy
       api:
-        # Wait until api finished alembic + /health (mail_jobs exists).
+        # Wait until api generated secrets, ran alembic and passes /health.
         condition: service_healthy
     restart: unless-stopped
 
 volumes:
   uploads_data:
   mysql_data:
+  app_secrets:

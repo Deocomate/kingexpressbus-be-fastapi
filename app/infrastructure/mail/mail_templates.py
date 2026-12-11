@@ -14,6 +14,7 @@ _SUBJECTS = {
     "confirmation": "Tiếp nhận yêu cầu đặt vé / Booking Request Received",
     "payment_request": "Yêu cầu thanh toán / Payment Request",
     "approval": "Xác nhận đặt vé / Booking Confirmed",
+    "payment_success": "Đặt vé thành công - Đã giữ chỗ / Payment Received - Seat Reserved",
     "cancellation": "Hủy đặt vé / Booking Cancelled",
 }
 
@@ -21,6 +22,7 @@ _TEMPLATE_NAMES = {
     "confirmation": "confirmation.html",
     "payment_request": "payment_request.html",
     "approval": "approval.html",
+    "payment_success": "payment_success.html",
     "cancellation": "cancellation.html",
 }
 

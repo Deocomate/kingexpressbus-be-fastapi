@@ -4,14 +4,49 @@
   Kính gửi Quý khách / Dear Customer <strong>{{ customer_display }}</strong>,
 </p>
 <p style="margin:10px 0;font-size:15px">
-  Vui lòng hoàn tất thanh toán để xác nhận đặt vé của Quý khách.
-  <br>Please complete payment to confirm your booking.
+  Nhà xe đã xác nhận còn chỗ cho Quý khách. Vui lòng chuyển khoản ngay để giữ chỗ — vé được giữ
+  ngay khi hệ thống nhận được thanh toán và Quý khách sẽ nhận email xác nhận đặt vé thành công.
+  <br>Your seat is available. Please pay now by bank transfer to hold it — you will receive a
+  confirmation email as soon as the payment arrives.
 </p>
+{% if qr_url %}
+<p style="margin:20px 0 10px 0;text-align:center">
+  <img src="{{ qr_url }}" alt="VietQR {{ transfer_content }}" width="260" style="width:260px;max-width:100%;height:auto;border:1px solid #e0e0e0;border-radius:6px">
+</p>
+<table width="100%" border="0" cellpadding="10" cellspacing="0" style="border-collapse:collapse;margin:10px 0 20px 0;font-size:14px">
+  <tr style="background-color:#f5faff">
+    <td style="padding:10px;border:1px solid #e0e0e0;width:160px;font-weight:bold;color:#555">Ngân hàng (Bank)</td>
+    <td style="padding:10px;border:1px solid #e0e0e0">{{ bank_name }}</td>
+  </tr>
+  <tr>
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Số tài khoản (Account)</td>
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold">{{ bank_account }}</td>
+  </tr>
+  {% if bank_account_name %}
+  <tr style="background-color:#f5faff">
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Chủ tài khoản (Holder)</td>
+    <td style="padding:10px;border:1px solid #e0e0e0">{{ bank_account_name }}</td>
+  </tr>
+  {% endif %}
+  <tr>
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Số tiền (Amount)</td>
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#2e7d32">{{ total_price_display }}</td>
+  </tr>
+  <tr style="background-color:#f5faff">
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Nội dung (Memo)</td>
+    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#c62828">{{ transfer_content }}</td>
+  </tr>
+</table>
+<p style="margin:10px 0;font-size:13px;color:#555">
+  Vui lòng giữ nguyên số tiền và nội dung chuyển khoản để hệ thống tự động xác nhận.
+  <br>Keep the exact amount and memo so the payment is confirmed automatically.
+</p>
+{% endif %}
 {% if payment_url %}
 <p style="margin:20px 0;text-align:center">
   <a href="{{ payment_url }}"
      style="display:inline-block;padding:12px 24px;background-color:#1e88e5;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:bold">
-    Thanh toán ngay / Pay now
+    Thanh toán giữ chỗ ngay / Pay now
   </a>
 </p>
 {% endif %}

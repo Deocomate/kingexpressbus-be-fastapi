@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,83 +21,99 @@ from app.main import app
 client = TestClient(app)
 
 
-# --- SePay signature golden vector (docs/sepay-intergration.md worked example) ---
+# --- SePay bank transfer (my.sepay.vn) checkout ---
 
-DOC_FIELDS = {
-    "order_amount": "100000",
-    "merchant": "MERCHANT_123",
-    "currency": "VND",
-    "operation": "PURCHASE",
-    "order_description": "Thanh toán đơn hàng #12345",
-    "order_invoice_number": "INV_20231201_001",
-    "success_url": "https://yoursite.com/payment/success",
-    "error_url": "https://yoursite.com/payment/error",
-    "cancel_url": "https://yoursite.com/payment/cancel",
-}
-
-DOC_SIGNED_STRING = (
-    "order_amount=100000,merchant=MERCHANT_123,currency=VND,operation=PURCHASE,"
-    "order_description=Thanh toán đơn hàng #12345,"
-    "order_invoice_number=INV_20231201_001,"
-    "success_url=https://yoursite.com/payment/success,"
-    "error_url=https://yoursite.com/payment/error,"
-    "cancel_url=https://yoursite.com/payment/cancel"
+SEPAY = Settings(
+    sepay_bank_name="MBBank",
+    sepay_bank_account="0123456789",
+    sepay_account_name="KING EXPRESS BUS",
+    sepay_webhook_api_key="hook-key",
+    frontend_base_url="http://localhost:3000",
 )
+AUTH = "Apikey hook-key"
 
 
-def test_sepay_signed_string_matches_doc_worked_example() -> None:
-    assert sepay_svc.signed_string_for_fields(DOC_FIELDS) == DOC_SIGNED_STRING
-
-
-def test_sepay_sign_fields_hmac_base64() -> None:
-    secret = "test-secret-key"
-    sig = sepay_svc.sign_fields(DOC_FIELDS, secret)
-    expected = base64.b64encode(
-        hmac.new(
-            secret.encode(),
-            DOC_SIGNED_STRING.encode(),
-            hashlib.sha256,
-        ).digest()
-    ).decode()
-    assert sig == expected
-
-
-def test_sepay_checkout_requires_confirmed() -> None:
-    settings = Settings(
-        sepay_merchant_id="M1",
-        sepay_secret_key="secret",
-        frontend_base_url="http://localhost:3000",
-    )
-    booking = SimpleNamespace(
-        status="pending",
-        payment_method="online_banking",
-        payment_status="unpaid",
-        total_price=100000,
+def _online_booking(**overrides):
+    base = dict(
+        id=4,
         booking_code="ABCDEFGH12345678",
-    )
-    with pytest.raises(PermissionError):
-        sepay_svc.create_checkout_html(booking, settings)  # type: ignore[arg-type]
-
-
-def test_sepay_checkout_html_confirmed() -> None:
-    settings = Settings(
-        sepay_merchant_id="M1",
-        sepay_secret_key="secret",
-        frontend_base_url="http://localhost:3000",
-        sepay_checkout_url="https://pay-sandbox.sepay.vn/v1/checkout/init",
-    )
-    booking = SimpleNamespace(
+        total_price=100000,
         status="confirmed",
         payment_method="online_banking",
         payment_status="unpaid",
-        total_price=250000,
-        booking_code="ABCDEFGH12345678",
+        payment_transaction_id=None,
+        payment_log=None,
+        notes=None,
+        updated_at=None,
     )
-    html = sepay_svc.create_checkout_html(booking, settings)  # type: ignore[arg-type]
-    assert 'id="sepay-checkout-form"' in html
-    assert "order_invoice_number" in html
-    assert "ABCDEFGH12345678" in html
-    assert "signature" in html
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def _db_with(booking) -> AsyncMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = booking
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=result)
+    db.flush = AsyncMock()
+    return db
+
+
+def _transfer(**overrides):
+    base = {
+        "id": 92704,
+        "gateway": "MBBank",
+        "transactionDate": "2026-12-11 11:08:33",
+        "accountNumber": "0123456789",
+        "subAccount": "",
+        "code": None,
+        "content": "KEBABCDEFGH12345678 chuyen tien",
+        "transferType": "in",
+        "description": "NGUYEN VAN A chuyen tien",
+        "transferAmount": 100000,
+        "referenceCode": "FT24012345678",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_sepay_enabled_requires_bank_and_key() -> None:
+    assert SEPAY.sepay_enabled
+    assert not Settings().sepay_enabled
+    assert not Settings(sepay_bank_name="MB", sepay_bank_account="1").sepay_enabled
+
+
+def test_sepay_checkout_requires_confirmed() -> None:
+    with pytest.raises(PermissionError):
+        sepay_svc.checkout_info(_online_booking(status="pending"), SEPAY)  # type: ignore[arg-type]
+
+
+def test_sepay_checkout_requires_configuration() -> None:
+    with pytest.raises(PermissionError):
+        sepay_svc.checkout_info(_online_booking(), Settings())  # type: ignore[arg-type]
+
+
+def test_sepay_checkout_info_confirmed() -> None:
+    info = sepay_svc.checkout_info(_online_booking(total_price=250000), SEPAY)  # type: ignore[arg-type]
+    assert info["transfer_content"] == "KEBABCDEFGH12345678"
+    assert info["amount"] == 250000
+    assert info["account_number"] == "0123456789"
+    assert info["qr_url"].startswith("https://qr.sepay.vn/img?")
+    assert "amount=250000" in info["qr_url"]
+    assert "des=KEBABCDEFGH12345678" in info["qr_url"]
+
+
+def test_vietinbank_memo_contains_sevqr() -> None:
+    settings = Settings(sepay_bank_name="VietinBank")
+    assert sepay_svc.transfer_content("ABCDEFGH12345678", settings) == (
+        "SEVQR KEBABCDEFGH12345678"
+    )
+
+
+def test_extract_booking_codes_tolerates_bank_formatting() -> None:
+    payload = {"content": "MBVCB.123.keb-abcdefgh-12345678.CT tu 0123"}
+    assert sepay_svc.extract_booking_codes(payload, "KEB") == ["ABCDEFGH12345678"]
+    assert sepay_svc.extract_booking_codes({"content": "chuyen tien"}, "KEB") == []
 
 
 # --- Signed success URLs ---
@@ -228,166 +241,95 @@ async def test_recording_mail_sender() -> None:
         set_mail_sender(None)
 
 
-# --- IPN gate logic ---
+# --- SePay webhook ---
 
 
 @pytest.mark.asyncio
-async def test_ipn_bad_secret_401() -> None:
-    settings = Settings(sepay_secret_key="real-secret")
-    db = AsyncMock()
-    status, body, mail_id = await sepay_svc.handle_sepay_ipn(
-        db, payload={}, header_secret="wrong", settings=settings
+async def test_webhook_bad_api_key_401() -> None:
+    status, body, mail_id = await sepay_svc.handle_sepay_webhook(
+        AsyncMock(), payload=_transfer(), authorization="Apikey wrong", settings=SEPAY
     )
     assert status == 401
-    assert body["error"] == "Unauthorized"
+    assert body["success"] is False
     assert mail_id is None
 
 
 @pytest.mark.asyncio
-async def test_ipn_non_order_paid_200() -> None:
-    settings = Settings(sepay_secret_key="secret")
-    db = AsyncMock()
-    status, body, mail_id = await sepay_svc.handle_sepay_ipn(
-        db,
-        payload={"notification_type": "OTHER"},
-        header_secret="secret",
-        settings=settings,
+async def test_webhook_rejects_all_when_key_unset() -> None:
+    status, _, _ = await sepay_svc.handle_sepay_webhook(
+        AsyncMock(), payload=_transfer(), authorization="Apikey ", settings=Settings()
     )
-    assert status == 200
-    assert body == {"success": True}
-    assert mail_id is None
+    assert status == 401
 
 
 @pytest.mark.asyncio
-async def test_ipn_amount_mismatch_stays_unpaid() -> None:
-    settings = Settings(sepay_secret_key="secret")
-    booking = SimpleNamespace(
-        id=1,
-        total_price=100000,
-        status="confirmed",
-        payment_method="online_banking",
-        payment_status="unpaid",
-        payment_transaction_id=None,
-        payment_log=None,
-        updated_at=None,
-    )
-    result = MagicMock()
-    result.scalar_one_or_none.return_value = booking
-    db = AsyncMock()
-    db.execute = AsyncMock(return_value=result)
+async def test_webhook_money_out_and_other_account_ignored() -> None:
+    db = _db_with(_online_booking())
+    for payload in (_transfer(transferType="out"), _transfer(accountNumber="999")):
+        status, body, mail_id = await sepay_svc.handle_sepay_webhook(
+            db, payload=payload, authorization=AUTH, settings=SEPAY
+        )
+        assert (status, body, mail_id) == (200, {"success": True}, None)
+    db.execute.assert_not_called()
 
-    status, body, mail_id = await sepay_svc.handle_sepay_ipn(
-        db,
-        payload={
-            "notification_type": "ORDER_PAID",
-            "order": {"order_invoice_number": "CODE1", "order_amount": 99999},
-            "transaction": {"transaction_amount": 99999, "transaction_id": "t1"},
-        },
-        header_secret="secret",
-        settings=settings,
+
+@pytest.mark.asyncio
+async def test_webhook_underpaid_adds_note_once() -> None:
+    booking = _online_booking()
+    db = _db_with(booking)
+    payload = _transfer(transferAmount=99000)
+    for _ in range(2):
+        status, _, mail_id = await sepay_svc.handle_sepay_webhook(
+            db, payload=payload, authorization=AUTH, settings=SEPAY
+        )
+        assert status == 200
+        assert mail_id is None
+    assert booking.payment_status == "unpaid"
+    assert booking.notes.count("GD 92704") == 1
+    assert notes.NOTE_SEPAY_PAYMENT_PREFIX in booking.notes
+
+
+@pytest.mark.asyncio
+async def test_webhook_pending_booking_noted_not_paid() -> None:
+    booking = _online_booking(status="pending")
+    status, _, mail_id = await sepay_svc.handle_sepay_webhook(
+        _db_with(booking), payload=_transfer(), authorization=AUTH, settings=SEPAY
     )
     assert status == 200
     assert mail_id is None
     assert booking.payment_status == "unpaid"
+    assert "GD 92704" in booking.notes
 
 
 @pytest.mark.asyncio
-async def test_ipn_pending_ignored() -> None:
-    settings = Settings(sepay_secret_key="secret")
-    booking = SimpleNamespace(
-        id=2,
-        total_price=100000,
-        status="pending",
-        payment_method="online_banking",
-        payment_status="unpaid",
+async def test_webhook_marks_paid_and_idempotent() -> None:
+    booking = _online_booking()
+    db = _db_with(booking)
+    payload = _transfer()
+    status, body, mail_id = await sepay_svc.handle_sepay_webhook(
+        db, payload=payload, authorization=AUTH, settings=SEPAY
     )
-    result = MagicMock()
-    result.scalar_one_or_none.return_value = booking
-    db = AsyncMock()
-    db.execute = AsyncMock(return_value=result)
-
-    status, body, mail_id = await sepay_svc.handle_sepay_ipn(
-        db,
-        payload={
-            "notification_type": "ORDER_PAID",
-            "order": {"order_invoice_number": "CODE2", "order_amount": 100000},
-            "transaction": {"transaction_amount": 100000, "transaction_id": "t2"},
-        },
-        header_secret="secret",
-        settings=settings,
-    )
-    assert status == 200
-    assert mail_id is None
-    assert booking.payment_status == "unpaid"
-
-
-@pytest.mark.asyncio
-async def test_ipn_cash_ignored() -> None:
-    settings = Settings(sepay_secret_key="secret")
-    booking = SimpleNamespace(
-        id=3,
-        total_price=100000,
-        status="confirmed",
-        payment_method="cash_on_pickup",
-        payment_status="unpaid",
-    )
-    result = MagicMock()
-    result.scalar_one_or_none.return_value = booking
-    db = AsyncMock()
-    db.execute = AsyncMock(return_value=result)
-
-    status, body, mail_id = await sepay_svc.handle_sepay_ipn(
-        db,
-        payload={
-            "notification_type": "ORDER_PAID",
-            "order": {"order_invoice_number": "CODE3", "order_amount": 100000},
-            "transaction": {"transaction_amount": 100000, "transaction_id": "t3"},
-        },
-        header_secret="secret",
-        settings=settings,
-    )
-    assert status == 200
-    assert mail_id is None
-
-
-@pytest.mark.asyncio
-async def test_ipn_marks_paid_and_idempotent() -> None:
-    settings = Settings(sepay_secret_key="secret")
-    booking = SimpleNamespace(
-        id=4,
-        total_price=100000,
-        status="confirmed",
-        payment_method="online_banking",
-        payment_status="unpaid",
-        payment_transaction_id=None,
-        payment_log=None,
-        updated_at=None,
-    )
-    result = MagicMock()
-    result.scalar_one_or_none.return_value = booking
-    db = AsyncMock()
-    db.execute = AsyncMock(return_value=result)
-    db.flush = AsyncMock()
-
-    payload = {
-        "notification_type": "ORDER_PAID",
-        "order": {"order_invoice_number": "CODE4", "order_amount": 100000},
-        "transaction": {"transaction_amount": 100000, "transaction_id": "t4"},
-    }
-    status, body, mail_id = await sepay_svc.handle_sepay_ipn(
-        db, payload=payload, header_secret="secret", settings=settings
-    )
-    assert status == 200
-    assert mail_id == 4
+    assert (status, body, mail_id) == (200, {"success": True}, 4)
     assert booking.payment_status == "paid"
-    assert booking.payment_transaction_id == "t4"
+    assert booking.payment_transaction_id == "92704"
 
-    # replay
-    status2, _, mail_id2 = await sepay_svc.handle_sepay_ipn(
-        db, payload=payload, header_secret="secret", settings=settings
+    status2, _, mail_id2 = await sepay_svc.handle_sepay_webhook(
+        db, payload=payload, authorization=AUTH, settings=SEPAY
     )
     assert status2 == 200
     assert mail_id2 is None
+    assert booking.notes is None
+
+
+@pytest.mark.asyncio
+async def test_webhook_second_transfer_on_paid_booking_flags_refund() -> None:
+    booking = _online_booking(payment_status="paid", payment_transaction_id="1")
+    status, _, mail_id = await sepay_svc.handle_sepay_webhook(
+        _db_with(booking), payload=_transfer(), authorization=AUTH, settings=SEPAY
+    )
+    assert status == 200
+    assert mail_id is None
+    assert "kiểm tra hoàn tiền" in booking.notes
 
 
 # --- Rate limit ---
@@ -413,7 +355,7 @@ def test_openapi_documents_booking_payment_surface() -> None:
         "/api/v1/bookings/{booking_id}",
         "/api/v1/payments/status/{code}",
         "/api/v1/payments/sepay/checkout/{code}",
-        "/api/v1/payments/sepay/ipn",
+        "/api/v1/payments/sepay/webhook",
         "/api/v1/payments/sepay/return/{code}",
         "/api/v1/payments/success-url/verify",
         "/api/v1/admin/bookings/{booking_id}/confirm",
@@ -468,18 +410,14 @@ def test_get_booking_rejects_bad_signature() -> None:
 
 
 
-def test_ipn_endpoint_bad_secret_via_http() -> None:
-    with patch(
-        "app.presentation.api.v1.bookings.payment_routes.sepay_svc.handle_sepay_ipn",
-        new_callable=AsyncMock,
-    ) as mock:
-        mock.return_value = (401, {"error": "Unauthorized"}, None)
-        r = client.post(
-            "/api/v1/payments/sepay/ipn",
-            json={"notification_type": "ORDER_PAID"},
-            headers={"X-Secret-Key": "bad"},
-        )
+def test_webhook_endpoint_bad_key_via_http() -> None:
+    r = client.post(
+        "/api/v1/payments/sepay/webhook",
+        json=_transfer(),
+        headers={"Authorization": "Apikey bad"},
+    )
     assert r.status_code == 401
+    assert r.json()["success"] is False
 
 
 # --- Cancel / status unit with mocks ---

@@ -7,5 +7,25 @@
   Đặt vé của Quý khách đã được xác nhận. Vui lòng kiểm tra thông tin bên dưới.
   <br>Your booking has been confirmed. Please review the details below.
 </p>
+{% if payment_status != 'paid' %}
+<div style="margin:20px 0;padding:15px 18px;background-color:#fff8e1;border:1px solid #ffe082;border-radius:6px;font-size:15px">
+  <p style="margin:0 0 8px 0;font-weight:bold;color:#e65100">
+    Vui lòng thanh toán trong vòng 24 giờ tới để giữ vé.
+    <br>Please pay within the next 24 hours to keep your seat.
+  </p>
+  <p style="margin:0">
+    Quý khách có thể thanh toán trực tiếp tại văn phòng nhà xe hoặc liên hệ Zalo nhà xe để được hướng dẫn.
+    <br>You can pay directly at our office or contact us on Zalo for instructions.
+  </p>
+  {% if web_address %}
+  <p style="margin:8px 0 0 0">Văn phòng / Office: <strong>{{ web_address }}</strong></p>
+  {% endif %}
+  {% if zalo_url %}
+  <p style="margin:8px 0 0 0">
+    Zalo: <a href="{{ zalo_url }}" style="color:#1e88e5;text-decoration:none;font-weight:bold">{{ zalo_url }}</a>
+  </p>
+  {% endif %}
+</div>
+{% endif %}
 {% include "partials/booking_details_table.html" %}
 {% endblock %}

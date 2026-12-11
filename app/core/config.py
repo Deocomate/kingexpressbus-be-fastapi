@@ -1,16 +1,38 @@
-"""Application settings loaded from environment."""
+"""Application settings loaded from environment.
 
+Empty environment variables are ignored (``env_ignore_empty``) so Docker
+Compose can pass ``${VAR:-}`` for optional values without overriding defaults.
+Secrets missing from the environment are read from ``SECRETS_DIR`` (one file
+per field, e.g. ``jwt_secret``) — the Docker stack generates them on first start.
+"""
+
+import os
 from functools import lru_cache
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _secrets_dir() -> str | None:
+    path = os.environ.get("SECRETS_DIR", "").strip()
+    return path if path and os.path.isdir(path) else None
+
+
+def _origin(url: str) -> str:
+    parsed = urlparse(url.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
+        secrets_dir=_secrets_dir(),
     )
 
     app_name: str = "King Express Bus API"
@@ -31,11 +53,11 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24
     success_url_signing_key: str = "change-me-success-signing-key"
 
+    # Derived from frontend/API URLs when unset (see _derive_defaults).
     cookie_name: str = "keb_session"
-    cookie_secure: bool = False
-    cookie_samesite: str = "lax"
-
-    cors_origins: str = "*"
+    cookie_secure: bool | None = None
+    cookie_samesite: str | None = None
+    cors_origins: str = ""
 
     upload_root: str = "./uploads"
 
@@ -50,25 +72,53 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 2
 
     frontend_base_url: str = "http://localhost:3000"
+    # Public URL of this API as the browser sees it (cookie SameSite derivation).
+    api_public_url: str = "http://localhost:8000"
     success_path_template: str = "/dat-ve/thanh-cong/{booking}"
     hotel_success_path_template: str = "/khach-san/dat-phong/thanh-cong/{booking}"
     tour_success_path_template: str = "/tour/dat-tour/thanh-cong/{booking}"
 
-    sepay_environment: str = "sandbox"
-    sepay_merchant_id: str = ""
-    sepay_secret_key: str = ""
-    sepay_checkout_url: str = "https://pay-sandbox.sepay.vn/v1/checkout/init"
+    # SePay bank-transfer automation (my.sepay.vn): VietQR + webhook.
+    sepay_bank_name: str = ""  # VietQR bank short name / code / BIN, e.g. "MBBank"
+    sepay_bank_account: str = ""
+    sepay_account_name: str = ""  # optional, shown to the customer
+    sepay_webhook_api_key: str = ""  # my.sepay.vn webhook → Security: API Key
+    sepay_payment_prefix: str = "KEB"
+    sepay_qr_base_url: str = "https://qr.sepay.vn/img"
 
     mail_host: str = "smtp.gmail.com"
     mail_port: int = 587
     mail_username: str = ""
     mail_password: str = ""
     mail_use_tls: bool = True
-    mail_from: str = "noreply@example.com"
+    mail_from: str = ""  # defaults to mail_username
     mail_from_name: str = "King Express Bus"
-    admin_notify_email: str = "admin@example.com"
+    # Empty → web profile email, then mail_from (see mail recipients).
+    admin_notify_email: str = ""
     mail_max_attempts: int = 3
     mail_queue_inline: bool = True
+
+    @model_validator(mode="after")
+    def _derive_defaults(self) -> "Settings":
+        site = _origin(self.frontend_base_url)
+        api = _origin(self.api_public_url)
+        if self.cookie_secure is None:
+            self.cookie_secure = site.startswith("https://")
+        if self.cookie_samesite is None:
+            # The browser calls the API directly with credentials, so a
+            # different host needs SameSite=None (only valid with Secure).
+            cross_site = bool(site and api) and urlparse(site).hostname != urlparse(api).hostname
+            self.cookie_samesite = "none" if cross_site and self.cookie_secure else "lax"
+        if not self.cors_origins.strip():
+            origins = [site] if site else []
+            host = urlparse(site).hostname or ""
+            if host and host not in ("localhost", "127.0.0.1") and host.count(".") >= 1:
+                twin = host[4:] if host.startswith("www.") else f"www.{host}"
+                origins.append(site.replace(f"//{host}", f"//{twin}", 1))
+            self.cors_origins = ",".join(origins) or "*"
+        if not self.mail_from:
+            self.mail_from = self.mail_username
+        return self
 
     @property
     def database_url(self) -> str:
@@ -89,6 +139,15 @@ class Settings(BaseSettings):
     @property
     def cors_allows_all(self) -> bool:
         return "*" in self.cors_origin_list
+
+    @property
+    def sepay_enabled(self) -> bool:
+        """Bank-transfer payment is usable only with bank info + webhook key."""
+        return bool(
+            self.sepay_bank_name.strip()
+            and self.sepay_bank_account.strip()
+            and self.sepay_webhook_api_key.strip()
+        )
 
 
 @lru_cache

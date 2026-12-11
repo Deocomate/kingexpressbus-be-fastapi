@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.application.catalog import html_sanitize
 from app.application.website.public_content import OfficeRow, RouteStopRow
+from app.core.config import get_settings
 from app.infrastructure.persistence.models import Menu, Route, WebProfile
 from app.presentation.schemas.public import (
     MenuNodeOut,
@@ -20,7 +21,9 @@ def web_profile_to_out(profile: WebProfile) -> WebProfileOut:
     return WebProfileOut(
         id=profile.id,
         profile_name=profile.profile_name,
-        online_payment_enabled=bool(profile.online_payment_enabled),
+        # Hidden until SePay bank info + webhook key are configured.
+        online_payment_enabled=bool(profile.online_payment_enabled)
+        and get_settings().sepay_enabled,
         title=profile.title,
         description=profile.description,
         logo_url=profile.logo_url,

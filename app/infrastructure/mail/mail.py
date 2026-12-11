@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.infrastructure.mail import mail_queue
 from app.infrastructure.mail.mail_formatters import (
     absolute_url,
+    booking_mail_recipients,
     customer_display,
     format_booking_date,
     format_pickup_info,
@@ -25,6 +26,7 @@ from app.infrastructure.mail.mail_formatters import (
 )
 from app.infrastructure.mail.mail_sender import MailSender, get_mail_sender
 from app.infrastructure.mail.mail_templates import render_booking_mail
+from app.infrastructure.payments import sepay as sepay_svc
 from app.infrastructure.persistence.models import (
     Booking,
     Bus,
@@ -99,6 +101,19 @@ async def prepare_mail_details(
         f"/dat-ve/chuyen-huong-sepay/{booking.booking_code}"
     )
 
+    transfer: dict[str, Any] = {}
+    if booking.payment_method == "online_banking" and settings.sepay_enabled:
+        content = sepay_svc.transfer_content(booking.booking_code, settings)
+        transfer = {
+            "bank_name": settings.sepay_bank_name.strip(),
+            "bank_account": settings.sepay_bank_account.strip(),
+            "bank_account_name": settings.sepay_account_name.strip(),
+            "transfer_content": content,
+            "qr_url": sepay_svc.qr_image_url(
+                amount=int(booking.total_price), content=content, settings=settings
+            ),
+        }
+
     website_url = settings.frontend_base_url.rstrip("/")
     logo_raw = profile.logo_url if profile else None
     name = booking.customer_name
@@ -131,10 +146,17 @@ async def prepare_mail_details(
         "web_title": (profile.title if profile else None) or settings.app_name,
         "web_phone": (profile.hotline or profile.phone) if profile else "",
         "web_email": profile.email if profile else "",
+        "web_address": profile.address if profile else "",
+        "zalo_url": profile.zalo_url if profile else "",
         "logo_url": absolute_url(logo_raw, website_url),
         "website_url": website_url,
         "copyright_year": _copyright_year(settings),
         "payment_url": payment_url,
+        "bank_name": transfer.get("bank_name", ""),
+        "bank_account": transfer.get("bank_account", ""),
+        "bank_account_name": transfer.get("bank_account_name", ""),
+        "transfer_content": transfer.get("transfer_content", ""),
+        "qr_url": transfer.get("qr_url", ""),
         "cancel_reason": None,
     }
 
@@ -212,11 +234,9 @@ async def queue_booking_mail(
 
 
 def _recipients(details: dict[str, Any], settings: Settings) -> list[str] | None:
-    email = details.get("customer_email")
-    if not email:
-        return None
-    recipients = [str(email)]
-    admin = settings.admin_notify_email
-    if admin and admin not in recipients:
-        recipients.append(admin)
-    return recipients
+    return booking_mail_recipients(
+        details.get("customer_email"),
+        admin_email=settings.admin_notify_email,
+        profile_email=details.get("web_email"),
+        mail_from=settings.mail_from,
+    )

@@ -97,3 +97,21 @@ def ticket_type(bus_model_name: str | None, bus_name: str | None) -> str:
     if model:
         return model
     return (bus_name or "").strip()
+
+
+def booking_mail_recipients(
+    customer_email: str | None,
+    *,
+    admin_email: str | None,
+    profile_email: str | None,
+    mail_from: str | None,
+) -> list[str] | None:
+    """Customer + admin copy. Admin falls back to the web profile email, then
+    the sender address, so notifications work without ADMIN_NOTIFY_EMAIL."""
+    if not customer_email:
+        return None
+    recipients = [str(customer_email)]
+    admin = (admin_email or profile_email or mail_from or "").strip()
+    if admin and admin not in recipients:
+        recipients.append(admin)
+    return recipients

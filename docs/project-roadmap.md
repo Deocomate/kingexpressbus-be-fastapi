@@ -17,7 +17,7 @@ Tài liệu này ghi nhận quá trình phát triển, các cột mốc đã ho�
 - [x] Ràng buộc Unique constraint ngăn ngừa đặt trùng vị trí ghế trên cùng một chuyến chạy.
 
 ### Phase 3: SePay VietQR Payment Gateway Integration
-- [x] Thiết lập webhook handler nhận thông tin biến động số dư từ SePay (`/api/v1/payments/sepay-webhook`).
+- [x] Thiết lập webhook handler nhận thông tin biến động số dư từ SePay (`/api/v1/payments/sepay/webhook`).
 - [x] Logic khớp mã vé `KINGEXPRESS <MÃ_VÉ>` và tự động gạch nợ trạng thái `PAID`.
 - [x] API Polling kiểm tra trạng thái vé real-time cho Frontend.
 

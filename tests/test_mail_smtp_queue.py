@@ -151,3 +151,17 @@ async def test_queue_booking_mail_prepare_miss_returns_false(monkeypatch: pytest
         settings=Settings(),
     )
     assert ok is False
+
+
+def test_admin_recipient_falls_back_to_profile_then_sender() -> None:
+    from app.infrastructure.mail.mail_formatters import booking_mail_recipients
+
+    assert booking_mail_recipients(
+        "c@x.com", admin_email="", profile_email="office@x.com", mail_from="bot@x.com"
+    ) == ["c@x.com", "office@x.com"]
+    assert booking_mail_recipients(
+        "c@x.com", admin_email="", profile_email=None, mail_from="bot@x.com"
+    ) == ["c@x.com", "bot@x.com"]
+    assert booking_mail_recipients(
+        None, admin_email="a@x.com", profile_email=None, mail_from=None
+    ) is None

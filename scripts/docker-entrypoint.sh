@@ -1,6 +1,19 @@
 #!/bin/sh
-# Wait for MySQL, optionally run migrations, then exec the container CMD.
+# Prepare secrets, wait for MySQL, optionally run migrations, then exec CMD.
 set -e
+
+# Generated app secrets: persisted in the shared secrets volume so sessions and
+# signed links survive redeploys. JWT_SECRET / SUCCESS_URL_SIGNING_KEY env vars,
+# when set, still win (pydantic reads env before SECRETS_DIR files).
+if [ -n "${SECRETS_DIR:-}" ] && [ -d "$SECRETS_DIR" ] && [ -w "$SECRETS_DIR" ]; then
+  for name in jwt_secret success_url_signing_key; do
+    file="$SECRETS_DIR/$name"
+    if [ ! -s "$file" ]; then
+      python -c "import secrets; print(secrets.token_urlsafe(48), end='')" > "$file"
+      echo "Generated $name in $SECRETS_DIR"
+    fi
+  done
+fi
 
 host="${DB_HOST:-mysql}"
 port="${DB_PORT:-3306}"
