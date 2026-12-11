@@ -41,7 +41,8 @@ def _copyright_year(settings: Settings) -> int:
         return datetime.now().year
 
 
-async def _web_profile_bits(db: AsyncSession, settings: Settings) -> dict[str, Any]:
+async def web_profile_bits(db: AsyncSession, settings: Settings) -> dict[str, Any]:
+    """Brand and contact fields every mail layout needs (logo, hotline, footer)."""
     profile = (
         await db.execute(
             select(WebProfile).where(WebProfile.is_default.is_(True)).limit(1)
@@ -51,6 +52,8 @@ async def _web_profile_bits(db: AsyncSession, settings: Settings) -> dict[str, A
         "web_title": (profile.title if profile else None) or "King Express Bus",
         "web_phone": (profile.hotline or profile.phone) if profile else None,
         "web_email": profile.email if profile else None,
+        "web_address": profile.address if profile else None,
+        "zalo_url": profile.zalo_url if profile else None,
         "logo_url": absolute_url(profile.logo_url if profile else None, settings.frontend_base_url),
         "website_url": settings.frontend_base_url.rstrip("/"),
         "copyright_year": _copyright_year(settings),
@@ -63,7 +66,7 @@ async def prepare_hotel_mail_details(
     booking = await db.get(HotelBooking, booking_id)
     if booking is None:
         return None
-    bits = await _web_profile_bits(db, settings)
+    bits = await web_profile_bits(db, settings)
     return {
         **bits,
         "service_kind": "hotel",
@@ -96,7 +99,7 @@ async def prepare_tour_mail_details(
     booking = await db.get(TourBooking, booking_id)
     if booking is None:
         return None
-    bits = await _web_profile_bits(db, settings)
+    bits = await web_profile_bits(db, settings)
     return {
         **bits,
         "service_kind": "tour",

@@ -1,15 +1,14 @@
 {% extends "base.html" %}
 {% block body %}
-<p style="margin:10px 0;font-size:15px">
-  Kính gửi Quý khách / Dear Customer <strong>{{ customer_display }}</strong>,
+{% import "partials/ui.html" as ui %}
+{{ ui.greeting(customer_display) }}
+<p style="{{ ui.P }}">
+  Nhà xe đã nhận được thanh toán của Quý khách. Đặt vé thành công và chỗ ngồi đã được giữ.
 </p>
-<p style="margin:10px 0;font-size:15px">
-  Chúng tôi đã nhận được thanh toán của Quý khách. Đặt vé thành công và chỗ ngồi đã được giữ.
-  <br>We have received your payment. Your booking is complete and your seat is reserved.
-</p>
-<p style="margin:10px 0;font-size:15px">
-  Vui lòng có mặt tại điểm đón trước giờ khởi hành 15 phút.
-  <br>Please arrive at the pickup point 15 minutes before departure.
-</p>
+<p style="{{ ui.P_EN }}">We have received your payment. Your booking is complete and your seat is reserved.</p>
+{% call ui.callout("success", "Vui lòng có mặt tại điểm đón trước giờ khởi hành 15 phút.", "Please arrive at the pickup point 15 minutes before departure.") %}
+  Xuất trình mã vé <strong>#{{ booking_code }}</strong> hoặc email này cho nhân viên nhà xe khi lên xe.
+  <br><span style="color:#6B7280;font-size:13px">Show booking code #{{ booking_code }} or this email to our staff when boarding.</span>
+{% endcall %}
 {% include "partials/booking_details_table.html" %}
 {% endblock %}

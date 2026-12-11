@@ -1,16 +1,13 @@
 {% extends "base.html" %}
 {% block body %}
-<p style="margin:10px 0;font-size:15px">
-  Kính gửi Quý khách / Dear Customer <strong>{{ customer_display }}</strong>,
-</p>
-<p style="margin:10px 0;font-size:15px">
-  {% if service_kind == 'hotel' %}
-  Chúng tôi đã tiếp nhận yêu cầu đặt phòng của bạn và sẽ xác nhận sớm.
-  <br>We have received your hotel booking request and will confirm shortly.
-  {% else %}
-  Chúng tôi đã tiếp nhận yêu cầu đặt tour của bạn và sẽ xác nhận sớm.
-  <br>We have received your tour booking request and will confirm shortly.
-  {% endif %}
-</p>
+{% import "partials/ui.html" as ui %}
+{{ ui.greeting(customer_display) }}
+{% if service_kind == 'hotel' %}
+<p style="{{ ui.P }}">Chúng tôi đã tiếp nhận yêu cầu đặt phòng của Quý khách và sẽ xác nhận sớm.</p>
+<p style="{{ ui.P_EN }}">We have received your hotel booking request and will confirm shortly.</p>
+{% else %}
+<p style="{{ ui.P }}">Chúng tôi đã tiếp nhận yêu cầu đặt tour của Quý khách và sẽ xác nhận sớm.</p>
+<p style="{{ ui.P_EN }}">We have received your tour booking request and will confirm shortly.</p>
+{% endif %}
 {% include "partials/service_booking_details_table.html" %}
 {% endblock %}

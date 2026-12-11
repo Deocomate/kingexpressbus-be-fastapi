@@ -1,53 +1,13 @@
-<table width="100%" border="0" cellpadding="10" cellspacing="0" style="border-collapse:collapse;margin:25px 0;font-size:14px">
-  <tr style="background-color:#f5faff">
-    <td style="padding:12px;border:1px solid #e0e0e0;width:160px;font-weight:bold;color:#555">Mã đặt vé (ID)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#1e88e5">#{{ booking_code }}</td>
-  </tr>
-  <tr>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Hành trình (Route)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">{{ route_name }}</td>
-  </tr>
-  <tr style="background-color:#f5faff">
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Loại vé (Ticket Type)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">{{ ticket_type }}</td>
-  </tr>
-  <tr>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Ngày đi (Date)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold">{{ booking_date_display }}</td>
-  </tr>
-  <tr style="background-color:#f5faff">
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Giờ đi (Time)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold">{{ start_time }}</td>
-  </tr>
-  <tr>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Điểm đón (Pickup)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">{{ pickup_info }}</td>
-  </tr>
-  <tr style="background-color:#f5faff">
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Khách hàng (Customer)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">{{ customer_display }}</td>
-  </tr>
-  <tr>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Email</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">
-      {% if customer_email %}
-      <a href="mailto:{{ customer_email }}" style="color:#1e88e5;text-decoration:none">{{ customer_email }}</a>
-      {% endif %}
-    </td>
-  </tr>
-  <tr style="background-color:#f5faff">
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Số lượng (Quantity)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">{{ quantity_label }}</td>
-  </tr>
-  <tr>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Tổng tiền (Price)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#2e7d32">{{ total_price_display }}</td>
-  </tr>
-  <tr style="background-color:#f5faff">
-    <td style="padding:12px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Thanh toán (Payment)</td>
-    <td style="padding:12px;border:1px solid #e0e0e0">
-      {{ payment_method_label }}
-      {% if payment_status == 'paid' %}<strong style="color:#2e7d32"> — Đã thanh toán / Paid</strong>{% endif %}
-    </td>
-  </tr>
-</table>
+{% import "partials/ui.html" as ui %}
+{{ ui.details_open("Thông tin đặt vé", "Booking details", booking_code) }}
+  {% call ui.row("Hành trình", "Route", True) %}{{ route_name }}{% endcall %}
+  {% call ui.row("Ngày đi", "Date", True) %}{{ booking_date_display }}{% endcall %}
+  {% call ui.row("Giờ đi", "Departure time", True) %}{{ start_time }}{% endcall %}
+  {% call ui.row("Loại vé", "Ticket type") %}{{ ticket_type }}{% endcall %}
+  {% call ui.row("Điểm đón", "Pickup") %}{{ pickup_info }}{% endcall %}
+  {% call ui.row("Khách hàng", "Customer") %}{{ customer_display }}{% endcall %}
+  {% call ui.row("Email", "Email") %}{% if customer_email %}<a href="mailto:{{ customer_email }}" style="color:#111827;text-decoration:none">{{ customer_email }}</a>{% else %}—{% endif %}{% endcall %}
+  {% call ui.row("Số lượng", "Quantity") %}{{ quantity_label }}{% endcall %}
+  {% call ui.row("Thanh toán", "Payment") %}{{ payment_method_label }}{% endcall %}
+  {{ ui.total_row(total_price_display, "Đã thanh toán / Paid" if payment_status == 'paid' else None) }}
+{{ ui.details_close() }}

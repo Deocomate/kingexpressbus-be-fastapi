@@ -1,67 +1,23 @@
-<table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:15px 0;font-size:14px">
-  <tr>
-    <td style="padding:8px;border:1px solid #eee;width:40%"><strong>Mã đặt chỗ / Code</strong></td>
-    <td style="padding:8px;border:1px solid #eee">#{{ booking_code }}</td>
-  </tr>
-  {% if service_kind == 'hotel' %}
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Khách sạn / Hotel</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ hotel_name }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Phòng / Room</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ room_name }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Nhận / Check-in</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ check_in }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Trả / Check-out</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ check_out }} ({{ nights }} đêm)</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Số phòng / Rooms</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ rooms_count }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Khách / Guests</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ adults }} NL{% if children %}, {{ children }} TE{% endif %}</td>
-  </tr>
+{% import "partials/ui.html" as ui %}
+{% if service_kind == 'hotel' %}
+{{ ui.details_open("Thông tin đặt phòng", "Hotel booking", booking_code, "Mã đặt chỗ") }}
+  {% call ui.row("Khách sạn", "Hotel", True) %}{{ hotel_name }}{% endcall %}
+  {% call ui.row("Phòng", "Room") %}{{ room_name }}{% endcall %}
+  {% call ui.row("Nhận phòng", "Check-in", True) %}{{ check_in }}{% endcall %}
+  {% call ui.row("Trả phòng", "Check-out", True) %}{{ check_out }} ({{ nights }} đêm){% endcall %}
+  {% call ui.row("Số phòng", "Rooms") %}{{ rooms_count }}{% endcall %}
+  {% call ui.row("Khách", "Guests") %}{{ adults }} người lớn{% if children %}, {{ children }} trẻ em{% endif %}{% endcall %}
   {% if breakfast_count %}
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Bữa sáng / Breakfast</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ breakfast_count }} suất/đêm</td>
-  </tr>
+  {% call ui.row("Bữa sáng", "Breakfast") %}{{ breakfast_count }} suất/đêm{% endcall %}
   {% endif %}
-  {% else %}
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Tour</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ tour_name }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Ngày / Date</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ tour_date }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Số khách / Guests</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ guests }}</td>
-  </tr>
-  {% endif %}
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Khách hàng / Customer</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ customer_display }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Email</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ customer_email }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Thanh toán / Payment</strong></td>
-    <td style="padding:8px;border:1px solid #eee">{{ payment_method_label }}</td>
-  </tr>
-  <tr>
-    <td style="padding:8px;border:1px solid #eee"><strong>Tổng / Total</strong></td>
-    <td style="padding:8px;border:1px solid #eee"><strong>{{ total_price }}</strong></td>
-  </tr>
-</table>
+{% else %}
+{{ ui.details_open("Thông tin đặt tour", "Tour booking", booking_code, "Mã đặt chỗ") }}
+  {% call ui.row("Tour", "Tour", True) %}{{ tour_name }}{% endcall %}
+  {% call ui.row("Ngày", "Date", True) %}{{ tour_date }}{% endcall %}
+  {% call ui.row("Số khách", "Guests") %}{{ guests }}{% endcall %}
+{% endif %}
+  {% call ui.row("Khách hàng", "Customer") %}{{ customer_display }}{% endcall %}
+  {% call ui.row("Email", "Email") %}{% if customer_email %}<a href="mailto:{{ customer_email }}" style="color:#111827;text-decoration:none">{{ customer_email }}</a>{% else %}—{% endif %}{% endcall %}
+  {% call ui.row("Thanh toán", "Payment") %}{{ payment_method_label }}{% endcall %}
+  {{ ui.total_row(total_price) }}
+{{ ui.details_close() }}

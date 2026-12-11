@@ -89,3 +89,17 @@ def render_service_booking_mail(kind: str, details: dict[str, Any]) -> tuple[str
         mail_title=subject_base,
     )
     return subject, html
+
+
+VERIFICATION_SUBJECT = "Mã xác thực tài khoản / Account Verification Code"
+
+
+def render_verification_mail(details: dict[str, Any]) -> tuple[str, str]:
+    """Account verification code mail; ``details`` needs code, ttl_minutes, display_name."""
+    brand = (details.get("web_title") or "King Express Bus").split(" - ")[0]
+    html = _env().get_template("verification_code.html").render(
+        **details,
+        mail_kind="verification",
+        mail_title=VERIFICATION_SUBJECT,
+    )
+    return f"Mã xác thực tài khoản {brand} / Verification code", html

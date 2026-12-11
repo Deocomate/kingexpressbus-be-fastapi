@@ -1,19 +1,22 @@
 {% extends "base.html" %}
 {% block body %}
-<p style="margin:10px 0;font-size:15px">
-  Kính gửi Quý khách / Dear Customer <strong>{{ customer_display }}</strong>,
-</p>
-<p style="margin:10px 0;font-size:15px">
+{% import "partials/ui.html" as ui %}
+{{ ui.greeting(customer_display) }}
+<p style="{{ ui.P }}">
   Đã quá {{ payment_timeout_minutes }} phút kể từ khi nhà xe xác nhận chỗ mà hệ thống chưa nhận được
   chuyển khoản, nên đặt vé dưới đây đã tự động bị hủy và chỗ ngồi đã được mở lại.
-  <br>We did not receive your bank transfer within {{ payment_timeout_minutes }} minutes of
-  confirmation, so the booking below was cancelled automatically and the seat released.
 </p>
-<p style="margin:10px 0;font-size:15px">
-  Nếu Quý khách đã chuyển khoản, vui lòng liên hệ nhà xe{% if web_phone %} qua hotline <strong>{{ web_phone }}</strong>{% endif %}{% if zalo_url %} hoặc <a href="{{ zalo_url }}">Zalo</a>{% endif %} để được hỗ trợ hoàn tiền hoặc giữ lại vé.
-  Quý khách có thể đặt vé mới tại <a href="{{ website_url }}">{{ website_url }}</a>.
-  <br>If you already paid, please contact us to get a refund or keep the booking. You can make a new
-  booking on our website.
+<p style="{{ ui.P_EN }}">
+  We did not receive your bank transfer within {{ payment_timeout_minutes }} minutes of confirmation,
+  so the booking below was cancelled automatically and the seat released.
 </p>
+{% call ui.callout("danger", "Quý khách đã chuyển khoản?", "Already paid?") %}
+  Vui lòng liên hệ nhà xe{% if web_phone %} qua hotline <a href="tel:{{ web_phone }}" style="{{ ui.LINK }}">{{ web_phone }}</a>{% endif %}{% if zalo_url %} hoặc <a href="{{ zalo_url }}" style="{{ ui.LINK }}">Zalo</a>{% endif %}
+  để được hỗ trợ hoàn tiền hoặc giữ lại vé.
+  <br><span style="color:#6B7280;font-size:13px">Please contact us to get a refund or keep the booking.</span>
+{% endcall %}
+{% if website_url %}
+{{ ui.button(website_url, "Đặt vé mới", "Book again") }}
+{% endif %}
 {% include "partials/booking_details_table.html" %}
 {% endblock %}

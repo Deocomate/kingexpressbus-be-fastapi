@@ -1,64 +1,45 @@
 {% extends "base.html" %}
 {% block body %}
-<p style="margin:10px 0;font-size:15px">
-  Kính gửi Quý khách / Dear Customer <strong>{{ customer_display }}</strong>,
+{% import "partials/ui.html" as ui %}
+{{ ui.greeting(customer_display) }}
+<p style="{{ ui.P }}">
+  Nhà xe đã xác nhận còn chỗ cho Quý khách. Vui lòng chuyển khoản để giữ chỗ — vé được giữ ngay khi
+  hệ thống nhận được tiền và Quý khách sẽ nhận email xác nhận đặt vé thành công.
 </p>
-<p style="margin:10px 0;font-size:15px">
-  Nhà xe đã xác nhận còn chỗ cho Quý khách. Vui lòng chuyển khoản ngay để giữ chỗ — vé được giữ
-  ngay khi hệ thống nhận được thanh toán và Quý khách sẽ nhận email xác nhận đặt vé thành công.
-  <br>Your seat is available. Please pay now by bank transfer to hold it — you will receive a
-  confirmation email as soon as the payment arrives.
+<p style="{{ ui.P_EN }}">
+  Your seat is available. Please pay by bank transfer to hold it — you will receive a confirmation
+  email as soon as the payment arrives.
 </p>
-<p style="margin:10px 0;padding:12px;font-size:15px;background-color:#fff4e5;border-left:4px solid #ef6c00">
-  <strong>Vui lòng thanh toán trong {{ payment_timeout_minutes }} phút{% if payment_deadline_display %} (trước {{ payment_deadline_display }}){% endif %}.</strong>
+{% call ui.callout("warn", "Vui lòng thanh toán trong " ~ payment_timeout_minutes ~ " phút" ~ (" (trước " ~ payment_deadline_display ~ ")" if payment_deadline_display else "") ~ ".", "Please pay within " ~ payment_timeout_minutes ~ " minutes" ~ (" (before " ~ payment_deadline_display ~ ")" if payment_deadline_display else "") ~ ".") %}
   Quá thời gian này, vé sẽ tự động bị hủy.
-  <br><strong>Please pay within {{ payment_timeout_minutes }} minutes{% if payment_deadline_display %} (before {{ payment_deadline_display }}){% endif %}.</strong>
-  After that the booking is cancelled automatically.
-</p>
+  <br><span style="color:#6B7280;font-size:13px">After that the booking is cancelled automatically.</span>
+{% endcall %}
 {% if qr_url %}
-<p style="margin:20px 0 10px 0;text-align:center">
-  <img src="{{ qr_url }}" alt="VietQR {{ transfer_content }}" width="260" style="width:260px;max-width:100%;height:auto;border:1px solid #e0e0e0;border-radius:6px">
-</p>
-<table width="100%" border="0" cellpadding="10" cellspacing="0" style="border-collapse:collapse;margin:10px 0 20px 0;font-size:14px">
-  <tr style="background-color:#f5faff">
-    <td style="padding:10px;border:1px solid #e0e0e0;width:160px;font-weight:bold;color:#555">Ngân hàng (Bank)</td>
-    <td style="padding:10px;border:1px solid #e0e0e0">{{ bank_name }}</td>
-  </tr>
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin:4px 0 16px 0">
   <tr>
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Số tài khoản (Account)</td>
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold">{{ bank_account }}</td>
-  </tr>
-  {% if bank_account_name %}
-  <tr style="background-color:#f5faff">
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Chủ tài khoản (Holder)</td>
-    <td style="padding:10px;border:1px solid #e0e0e0">{{ bank_account_name }}</td>
-  </tr>
-  {% endif %}
-  <tr>
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Số tiền (Amount)</td>
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#2e7d32">{{ total_price_display }}</td>
-  </tr>
-  <tr style="background-color:#f5faff">
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#555">Nội dung (Memo)</td>
-    <td style="padding:10px;border:1px solid #e0e0e0;font-weight:bold;color:#c62828">{{ transfer_content }}</td>
+    <td align="center" style="padding:16px;border:1px solid #E5E7EB;border-radius:6px;font-family:{{ ui.FONT }};font-size:13px;color:#6B7280">
+      Quét mã QR bằng ứng dụng ngân hàng / Scan with your banking app
+      <img src="{{ qr_url }}" alt="VietQR {{ transfer_content }}" width="220" style="display:block;margin:12px auto 0 auto;width:220px;max-width:100%;height:auto;border:0">
+    </td>
   </tr>
 </table>
-<p style="margin:10px 0;font-size:13px;color:#555">
-  Vui lòng giữ nguyên số tiền và nội dung chuyển khoản để hệ thống tự động xác nhận.
-  <br>Keep the exact amount and memo so the payment is confirmed automatically.
+{{ ui.details_open("Thông tin chuyển khoản", "Bank transfer details") }}
+  {% call ui.row("Ngân hàng", "Bank") %}{{ bank_name }}{% endcall %}
+  {% call ui.row("Số tài khoản", "Account number", True) %}{{ bank_account }}{% endcall %}
+  {% if bank_account_name %}
+  {% call ui.row("Chủ tài khoản", "Account holder", True) %}{{ bank_account_name }}{% endcall %}
+  {% endif %}
+  {% call ui.row("Số tiền", "Amount", True) %}{{ total_price_display }}{% endcall %}
+  {% call ui.row("Nội dung", "Transfer memo", True) %}<span style="color:#B91C1C">{{ transfer_content }}</span>{% endcall %}
+{{ ui.details_close() }}
+<p style="margin:-12px 0 20px 0;font-size:13px;line-height:1.6;color:#6B7280">
+  Vui lòng chuyển đúng số tiền và giữ nguyên nội dung để hệ thống tự động xác nhận.
+  {% if bank_account_name %}Chỉ chuyển khoản vào tài khoản đứng tên <strong style="color:#111827">{{ bank_account_name }}</strong> ghi trong email này.{% endif %}
+  <br>Transfer the exact amount and keep the memo unchanged so the payment is confirmed automatically.
 </p>
 {% endif %}
 {% if payment_url %}
-<p style="margin:20px 0;text-align:center">
-  <a href="{{ payment_url }}"
-     style="display:inline-block;padding:12px 24px;background-color:#1e88e5;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:bold">
-    Thanh toán giữ chỗ ngay / Pay now
-  </a>
-</p>
+{{ ui.button(payment_url, "Thanh toán giữ chỗ ngay", "Pay now") }}
 {% endif %}
-<p style="margin:10px 0;font-size:15px">
-  Thông tin đặt vé của Quý khách như sau:
-  <br>Your booking details are below:
-</p>
 {% include "partials/booking_details_table.html" %}
 {% endblock %}

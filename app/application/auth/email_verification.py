@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -12,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.security import hash_password, verify_password
 from app.infrastructure.mail.mail_sender import get_mail_sender
+from app.infrastructure.mail.mail_templates import render_verification_mail
+from app.infrastructure.mail.service_mail import web_profile_bits
 from app.infrastructure.persistence.models import EmailVerificationToken, User
 
 logger = logging.getLogger(__name__)
@@ -57,14 +58,19 @@ async def issue_verification_code(
         )
     await db.flush()
 
-    display_name = html.escape((name or "").strip() or email_norm)
-    subject = "Mã xác thực tài khoản King Express Bus"
-    body = (
-        f"<p>Xin chào {display_name},</p>"
-        f"<p>Mã xác thực của bạn là:</p>"
-        f'<p style="font-size:28px;font-weight:700;letter-spacing:6px">{code}</p>'
-        f"<p>Mã có hiệu lực trong {CODE_TTL_MINUTES} phút.</p>"
-        f"<p>Nếu bạn không yêu cầu mã này, hãy bỏ qua email.</p>"
+    display_name = (name or "").strip() or email_norm
+    try:
+        brand = await web_profile_bits(db, settings)
+    except Exception:
+        logger.exception("Could not load web profile for verification mail")
+        brand = {}
+    subject, body = render_verification_mail(
+        {
+            **brand,
+            "display_name": display_name,
+            "code": code,
+            "ttl_minutes": CODE_TTL_MINUTES,
+        }
     )
     try:
         await get_mail_sender(settings).send(

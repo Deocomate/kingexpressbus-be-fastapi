@@ -1,0 +1,88 @@
+{#- Shared mail building blocks. Brand colors come from the website theme
+    (gold #FFC900, ink #0B1526). Only Arial/Helvetica at weights 400/700:
+    web fonts and heavier weights break Vietnamese diacritics in mail apps. -#}
+{% set FONT = "Arial,Helvetica,sans-serif" %}
+{% set P = "margin:0 0 4px 0;font-size:15px;line-height:1.6;color:#1F2937" %}
+{% set P_EN = "margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#6B7280" %}
+{% set LINK = "color:#B45309;text-decoration:underline" %}
+
+{% set TONES = {
+  "info": {"bg": "#FFFBEB", "border": "#FDE68A", "title": "#92400E"},
+  "warn": {"bg": "#FFF7ED", "border": "#FED7AA", "title": "#9A3412"},
+  "danger": {"bg": "#FEF2F2", "border": "#FECACA", "title": "#991B1B"},
+  "success": {"bg": "#F0FDF4", "border": "#BBF7D0", "title": "#166534"},
+} %}
+
+{% macro greeting(name) -%}
+<p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1F2937">
+  Kính gửi Quý khách <strong>{{ name }}</strong>,
+</p>
+{%- endmacro %}
+
+{% macro callout(tone, title=None, title_en=None) -%}
+{% set t = TONES[tone] %}
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin:4px 0 20px 0">
+  <tr>
+    <td style="background-color:{{ t.bg }};border:1px solid {{ t.border }};border-radius:6px;padding:14px 16px;font-family:{{ FONT }};font-size:14px;line-height:1.6;color:#1F2937">
+      {% if title %}
+      <p style="margin:0 0 6px 0;font-size:14px;font-weight:bold;color:{{ t.title }}">
+        {{ title }}{% if title_en %}<br><span style="font-weight:normal">{{ title_en }}</span>{% endif %}
+      </p>
+      {% endif %}
+      {{ caller() }}
+    </td>
+  </tr>
+</table>
+{%- endmacro %}
+
+{% macro button(url, label, label_en=None) -%}
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:4px 0 24px 0">
+  <tr>
+    <td bgcolor="#FFC900" style="border-radius:6px;background-color:#FFC900">
+      <a href="{{ url }}" target="_blank"
+         style="display:inline-block;padding:12px 24px;font-family:{{ FONT }};font-size:15px;font-weight:bold;color:#0B1526;text-decoration:none;border-radius:6px">
+        {{ label }}{% if label_en %} / {{ label_en }}{% endif %}
+      </a>
+    </td>
+  </tr>
+</table>
+{%- endmacro %}
+
+{#- Details table: a titled box of label/value rows. -#}
+{% macro details_open(title, title_en, code=None, code_label="Mã đặt vé") -%}
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"
+       style="margin:4px 0 24px 0;border:1px solid #E5E7EB;border-radius:6px;border-collapse:separate;font-family:{{ FONT }};font-size:14px;line-height:1.5;color:#1F2937">
+  <tr>
+    <td colspan="2" style="padding:12px 16px;background-color:#F9FAFB;border-bottom:1px solid #E5E7EB;border-radius:6px 6px 0 0">
+      <strong style="font-size:15px">{{ title }}</strong> <span style="color:#6B7280">/ {{ title_en }}</span>
+      {% if code %}
+      <div style="margin-top:2px;color:#6B7280">{{ code_label }}: <strong style="color:#0B1526;font-size:15px">#{{ code }}</strong></div>
+      {% endif %}
+    </td>
+  </tr>
+{%- endmacro %}
+
+{% macro details_close() -%}
+</table>
+{%- endmacro %}
+
+{% macro row(label, label_en, strong=False) -%}
+<tr>
+  <td width="38%" valign="top" style="padding:10px 16px;border-bottom:1px solid #F3F4F6;color:#6B7280">
+    {{ label }}<br><span style="font-size:12px;color:#9CA3AF">{{ label_en }}</span>
+  </td>
+  <td valign="top" style="padding:10px 16px;border-bottom:1px solid #F3F4F6;{% if strong %}font-weight:bold;{% endif %}color:#111827">{{ caller() }}</td>
+</tr>
+{%- endmacro %}
+
+{% macro total_row(amount, note=None) -%}
+<tr>
+  <td width="38%" valign="middle" style="padding:12px 16px;font-weight:bold;color:#111827">
+    Tổng tiền<br><span style="font-size:12px;font-weight:normal;color:#9CA3AF">Total</span>
+  </td>
+  <td valign="middle" style="padding:12px 16px">
+    <span style="font-size:18px;font-weight:bold;color:#0B1526">{{ amount }}</span>
+    {% if note %}<span style="margin-left:8px;font-size:13px;font-weight:bold;color:#166534">{{ note }}</span>{% endif %}
+  </td>
+</tr>
+{%- endmacro %}
