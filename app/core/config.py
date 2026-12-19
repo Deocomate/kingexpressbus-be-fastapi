@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     db_database: str = "db_kingexpressbus"
     db_username: str = "root"
     db_password: str = ""
+    # Seconds before a pooled connection is replaced. Keep it below the MySQL
+    # server's wait_timeout (shared hosting often uses 60 s).
+    db_pool_recycle: int = 1800
 
     jwt_secret: str = _DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"

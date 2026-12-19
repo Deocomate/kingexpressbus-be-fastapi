@@ -36,6 +36,27 @@ def include_object(object_, name, type_, reflected, compare_to):
     return True
 
 
+def _ensure_utf8mb4_default(connection) -> None:
+    """Make new tables utf8mb4 even when the server default is latin1.
+
+    Shared hosts (e.g. cPanel MySQL) often default to latin1, which silently
+    turns Vietnamese text into "?". Tables created by migrations inherit the
+    database default, so set it before any CREATE TABLE runs.
+    """
+    if connection.dialect.name != "mysql":
+        return
+    db = connection.exec_driver_sql("SELECT DATABASE()").scalar()
+    charset = connection.exec_driver_sql(
+        "SELECT default_character_set_name FROM information_schema.schemata "
+        "WHERE schema_name = DATABASE()"
+    ).scalar()
+    if db and charset != "utf8mb4":
+        connection.exec_driver_sql(
+            f"ALTER DATABASE `{db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        )
+        connection.commit()
+
+
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
@@ -56,6 +77,7 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        _ensure_utf8mb4_default(connection)
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
