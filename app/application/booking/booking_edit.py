@@ -21,7 +21,7 @@ async def update_booking_fields(
     booking_id: int,
     *,
     customer_name: str,
-    customer_phone: str,
+    customer_phone: str | None,
     customer_email: str | None,
     pickup_stop_id: int | None,
     dropoff_stop_id: int,
@@ -124,7 +124,7 @@ async def update_booking_fields(
         booking.notes = customer_notes
 
     booking.customer_name = customer_name.strip()
-    booking.customer_phone = customer_phone.strip()
+    booking.customer_phone = customer_phone.strip() if customer_phone else None
     booking.customer_email = customer_email.strip() if customer_email else None
     booking.dropoff_stop_id = dropoff_stop_id
     booking.pickup_stop_id = pickup_stop_id

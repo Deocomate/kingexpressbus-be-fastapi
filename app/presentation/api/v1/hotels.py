@@ -17,6 +17,7 @@ from fastapi import (
 from sqlalchemy import select
 
 from app.application.auth import customer_accounts
+from app.application.catalog import html_sanitize
 from app.application.hotel import available_inventory, create_hotel_booking
 from app.application.hotel.shared import BookingError
 from app.core.contact_validation import ContactError, validate_booking_contact
@@ -49,6 +50,8 @@ def _room_out(room: HotelRoom, available: int | None = None) -> HotelRoomOut:
 
 def _hotel_out(hotel: Hotel, rooms: list[HotelRoomOut] | None = None) -> HotelOut:
     data = HotelOut.model_validate(hotel)
+    # Rich text is rendered as HTML on the public page: sanitize on the way out.
+    data.description = html_sanitize.sanitize(data.description) or None
     if rooms is not None:
         data.rooms = rooms
     elif hotel.rooms:

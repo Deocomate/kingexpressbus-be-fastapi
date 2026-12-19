@@ -33,6 +33,22 @@ def verify_password(plain: str, hashed: str | None) -> bool:
         return False
 
 
+# bcrypt hash of a random throwaway secret (cost 12, same as real hashes).
+_DUMMY_HASH = "$2b$12$qfwiyToVlJ8OPiqucUqWQOTRIGDqd1sPFHhZUEgQWWWo.oIQngufO"
+
+
+def check_login_password(plain: str, hashed: str | None) -> bool:
+    """verify_password that always spends one bcrypt round.
+
+    Unknown emails and password-less (guest) accounts check against a dummy
+    hash, so response time does not reveal whether an account exists.
+    """
+    if not hashed:
+        verify_password(plain or "x", _DUMMY_HASH)
+        return False
+    return verify_password(plain, hashed)
+
+
 def create_access_token(user_id: int, role: str) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)

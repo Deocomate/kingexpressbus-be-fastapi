@@ -143,7 +143,13 @@ async def sepay_return(
     return {
         "booking_code": booking_code,
         "payment_status": payment_status_val,
-        "success_url": issue_success_url(settings, booking_id),
+        # The booking code is also the public transfer memo, so it must not
+        # unlock the signed (PII) success page until the booking is paid.
+        "success_url": (
+            issue_success_url(settings, booking_id)
+            if payment_status_val == "paid"
+            else None
+        ),
     }
 
 

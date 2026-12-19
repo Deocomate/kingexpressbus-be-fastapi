@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 from app.application.booking import booking_creation, booking_edit
 from app.application.booking.booking_shared import BookingError, PriceChangedError
+from app.core.contact_validation import ContactError, validate_booking_contact
 from app.core.deps import AppSettings, DbSession
 from app.presentation.api.v1.admin.bookings._shared import bg_mail, booking_out
 from app.presentation.api.v1.admin.deps import AdminUser, SameOrigin
@@ -16,6 +17,27 @@ from app.presentation.schemas.booking import (
 )
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
+
+
+async def _validated_contact(
+    settings: AppSettings,
+    *,
+    email: str | None,
+    phone: str | None,
+    require_email: bool,
+) -> tuple[str | None, str | None]:
+    """Same contact rules as the public funnel (deliverable email / WhatsApp)."""
+    try:
+        return await validate_booking_contact(
+            email=email,
+            phone=phone,
+            require_email=require_email,
+            check_deliverability=settings.email_deliverability_check,
+        )
+    except ContactError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.as_detail()
+        ) from exc
 
 
 @router.post("", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
@@ -33,6 +55,12 @@ async def admin_create_booking(
     client funnel (app/presentation/api/v1/bookings/booking_routes.py create_booking) —
     no separate admin pricing logic to keep in sync.
     """
+    customer_email, customer_phone = await _validated_contact(
+        settings,
+        email=body.customer_email,
+        phone=body.customer_phone,
+        require_email=body.payment_method == "online_banking",
+    )
     try:
         booking = await booking_creation.create_booking(
             db,
@@ -40,8 +68,8 @@ async def admin_create_booking(
             booking_date=body.booking_date,
             quantity=body.quantity,
             customer_name=body.customer_name,
-            customer_phone=body.customer_phone,
-            customer_email=str(body.customer_email),
+            customer_phone=customer_phone,
+            customer_email=customer_email,
             dropoff_stop_id=body.dropoff_stop_id,
             total_price=body.total_price,
             payment_method=body.payment_method,
@@ -71,16 +99,23 @@ async def admin_update_booking(
     booking_id: int,
     body: BookingAdminUpdateIn,
     db: DbSession,
+    settings: AppSettings,
     _admin: AdminUser,
     _origin: SameOrigin,
 ) -> BookingOut:
+    customer_email, customer_phone = await _validated_contact(
+        settings,
+        email=body.customer_email,
+        phone=body.customer_phone,
+        require_email=False,
+    )
     try:
         booking = await booking_edit.update_booking_fields(
             db,
             booking_id,
             customer_name=body.customer_name,
-            customer_phone=body.customer_phone,
-            customer_email=str(body.customer_email) if body.customer_email else None,
+            customer_phone=customer_phone,
+            customer_email=customer_email,
             pickup_stop_id=body.pickup_stop_id,
             dropoff_stop_id=body.dropoff_stop_id,
             quantity=body.quantity,

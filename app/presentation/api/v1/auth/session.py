@@ -16,9 +16,9 @@ from app.core.deps import (
 )
 from app.core.rate_limit import client_ip, rate_limiter
 from app.core.security import (
+    check_login_password,
     create_access_token,
     hash_password,
-    verify_password,
 )
 from app.infrastructure.persistence.models import User
 from app.presentation.schemas.auth import (
@@ -71,7 +71,7 @@ async def login(
 
     result = await db.execute(select(User).where(User.email == body.email.lower()))
     user = result.scalar_one_or_none()
-    if user is None or not verify_password(body.password, user.password):
+    if not check_login_password(body.password, user.password if user else None):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
@@ -107,7 +107,7 @@ async def admin_login(
 
     result = await db.execute(select(User).where(User.email == body.email.lower()))
     user = result.scalar_one_or_none()
-    if user is None or not verify_password(body.password, user.password):
+    if not check_login_password(body.password, user.password if user else None):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
@@ -148,13 +148,11 @@ async def register(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Email already registered",
             )
-        # Unverified account re-registering: refresh profile + password, resend code.
-        existing.name = body.name.strip()
-        existing.password = hash_password(body.password)
-        existing.role = "customer"
-        if body.phone and body.phone.strip():
-            existing.phone = body.phone.strip()
-        existing.email_verified_at = None
+        # Unverified account re-registering: only resend the code. The stored
+        # password/profile are kept — overwriting them without proof of email
+        # ownership would let anyone set the password of someone's pending
+        # account before its owner verifies. A forgotten password can be
+        # changed via password reset after verifying.
         user = existing
     elif existing is not None and existing.password is None:
         user = await customer_accounts.claim_guest_user(

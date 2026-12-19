@@ -16,6 +16,7 @@ from fastapi import (
 from sqlalchemy import select
 
 from app.application.auth import customer_accounts
+from app.application.catalog import html_sanitize
 from app.application.hotel.shared import BookingError
 from app.application.tour import create_tour_booking
 from app.core.contact_validation import ContactError, validate_booking_contact
@@ -61,14 +62,18 @@ async def list_tours(db: DbSession) -> list[Tour]:
 
 
 @router.get("/tours/{slug}", response_model=TourOut)
-async def get_tour(slug: str, db: DbSession) -> Tour:
+async def get_tour(slug: str, db: DbSession) -> TourOut:
     result = await db.execute(
         select(Tour).where(Tour.slug == slug, Tour.is_active.is_(True))
     )
     tour = result.scalar_one_or_none()
     if tour is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Tour not found")
-    return tour
+    # Rich text is rendered as HTML on the public page: sanitize on the way out.
+    data = TourOut.model_validate(tour)
+    data.description = html_sanitize.sanitize(data.description) or None
+    data.itinerary = html_sanitize.sanitize(data.itinerary) or None
+    return data
 
 
 @router.post(

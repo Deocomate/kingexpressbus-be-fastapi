@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PaymentMethod = Literal["cash_on_pickup", "online_banking"]
 BookingStatus = Literal["pending", "confirmed", "completed", "cancelled"]
@@ -145,8 +145,9 @@ class BookingAdminUpdateIn(BaseModel):
     """
 
     customer_name: str
-    customer_phone: str
-    customer_email: EmailStr | None = None
+    # At least one contact; validated in the route (contact_validation).
+    customer_phone: str | None = None
+    customer_email: str | None = None
     dropoff_stop_id: int
     pickup_stop_id: int | None = None
     quantity: int = Field(ge=1)

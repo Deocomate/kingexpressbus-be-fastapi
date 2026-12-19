@@ -16,11 +16,29 @@ from fastapi import HTTPException, UploadFile, status
 from app.core.config import Settings
 
 _TMP = "admin-tmp"
+# Admin uploads are images only. SVG/HTML are excluded: served from the site
+# origin they would run script (stored XSS).
+ALLOWED_EXTENSIONS = frozenset({"jpg", "jpeg", "png", "gif", "webp", "avif", "ico"})
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+# Commit targets: lowercase folder names, optionally nested ("hotel-rooms").
+_TARGET_DIR_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$")
+
+
+def _safe_target_dir(root: Path, target_directory: str) -> tuple[str, Path]:
+    """Validate a commit folder and keep it inside the upload root."""
+    target = target_directory.strip().strip("/")
+    if not _TARGET_DIR_RE.fullmatch(target) or target.startswith(_TMP):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid target directory")
+    root_resolved = root.resolve()
+    dest_dir = (root_resolved / target).resolve()
+    if not dest_dir.is_relative_to(root_resolved):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid target directory")
+    return target, dest_dir
 
 
 def _slug_filename(name: str) -> str:
     stem = Path(name).stem
-    ext = Path(name).suffix.lstrip(".") or "bin"
+    ext = Path(name).suffix.lstrip(".").lower() or "bin"
     stem = re.sub(r"[^\w\-]+", "-", stem.lower()).strip("-") or "file"
     return f"{stem}.{ext}"
 
@@ -55,11 +73,18 @@ async def stage_file(
     root = Path(settings.upload_root)
     file_uuid = str(uuid.uuid4())
     filename = _slug_filename(file.filename or "upload.bin")
+    if Path(filename).suffix.lstrip(".") not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only image files (jpg, png, gif, webp, avif, ico) are allowed",
+        )
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File too large (max 10 MB)")
     session = _user_key(user_id)
     dest_dir = root / _TMP / session / file_uuid
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / filename
-    content = await file.read()
     dest.write_bytes(content)
     return _sign(
         settings.jwt_secret,
@@ -94,8 +119,7 @@ def commit_file(
     src = root / _TMP / session / payload["uuid"] / payload["filename"]
     if not src.exists():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Staged file not found")
-    target_directory = target_directory.strip("/")
-    dest_dir = root / target_directory
+    target_directory, dest_dir = _safe_target_dir(root, target_directory)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_name = payload["filename"]
     dest = dest_dir / dest_name

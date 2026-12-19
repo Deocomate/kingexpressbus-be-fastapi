@@ -19,6 +19,11 @@ def _secrets_dir() -> str | None:
     return path if path and os.path.isdir(path) else None
 
 
+_DEFAULT_JWT_SECRET = "change-me-jwt-secret-min-32-chars-xx"
+_DEFAULT_SIGNING_KEY = "change-me-success-signing-key"
+_LOCAL_ENVS = frozenset({"local", "dev", "development", "test", "testing"})
+
+
 def _origin(url: str) -> str:
     parsed = urlparse(url.strip())
     if not parsed.scheme or not parsed.netloc:
@@ -48,10 +53,10 @@ class Settings(BaseSettings):
     db_username: str = "root"
     db_password: str = ""
 
-    jwt_secret: str = "change-me-jwt-secret-min-32-chars-xx"
+    jwt_secret: str = _DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24
-    success_url_signing_key: str = "change-me-success-signing-key"
+    success_url_signing_key: str = _DEFAULT_SIGNING_KEY
 
     # Derived from frontend/API URLs when unset (see _derive_defaults).
     cookie_name: str = "keb_session"
@@ -102,6 +107,31 @@ class Settings(BaseSettings):
     email_deliverability_check: bool = True
     mail_max_attempts: int = 3
     mail_queue_inline: bool = True
+
+    @model_validator(mode="after")
+    def _reject_default_secrets(self) -> "Settings":
+        """Outside local/test, refuse to boot with the public default keys.
+
+        A known JWT secret lets anyone forge an admin session (the token only
+        carries the user id). The Docker entrypoint generates real secrets
+        into SECRETS_DIR, so this only fires on a broken deploy.
+        """
+        if self.app_env.strip().lower() in _LOCAL_ENVS:
+            return self
+        weak = [
+            name
+            for name, value, default in (
+                ("JWT_SECRET", self.jwt_secret, _DEFAULT_JWT_SECRET),
+                ("SUCCESS_URL_SIGNING_KEY", self.success_url_signing_key, _DEFAULT_SIGNING_KEY),
+            )
+            if value == default or len(value) < 32
+        ]
+        if weak:
+            raise ValueError(
+                f"{', '.join(weak)} must be set to a random value of 32+ characters "
+                f"when APP_ENV={self.app_env!r} (set it or provide SECRETS_DIR)."
+            )
+        return self
 
     @model_validator(mode="after")
     def _derive_defaults(self) -> "Settings":
