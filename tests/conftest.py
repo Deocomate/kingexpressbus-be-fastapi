@@ -42,6 +42,8 @@ os.environ["DB_PORT"] = str(TEST_DB_PORT)
 os.environ["DB_DATABASE"] = TEST_DB_NAME
 os.environ["DB_USERNAME"] = TEST_DB_USERNAME
 os.environ["DB_PASSWORD"] = TEST_DB_PASSWORD
+# Tests use reserved domains (example.com) and must not hit DNS.
+os.environ["EMAIL_DELIVERABILITY_CHECK"] = "false"
 
 ADMIN_EMAIL = "admin@kingexpressbus.com"
 ADMIN_PASSWORD = "Admin@123"

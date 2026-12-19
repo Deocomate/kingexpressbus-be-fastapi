@@ -1,7 +1,6 @@
 """User and password-reset token models."""
 
 from datetime import datetime
-from typing import Optional
 
 from sqlalchemy import BigInteger, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -14,14 +13,14 @@ class User(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255))
-    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, unique=True)
-    phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    address: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    email_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
+    phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Nullable: guest checkout users have no login password.
-    password: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[str] = mapped_column(String(32), default="customer")
-    remember_token: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    remember_token: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     @property
     def is_admin(self) -> bool:
@@ -33,7 +32,7 @@ class PasswordResetToken(Base):
 
     email: Mapped[str] = mapped_column(String(255), primary_key=True)
     token: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class EmailVerificationToken(Base):
@@ -41,4 +40,4 @@ class EmailVerificationToken(Base):
 
     email: Mapped[str] = mapped_column(String(255), primary_key=True)
     token: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

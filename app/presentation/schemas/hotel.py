@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 
 class HotelRoomOut(BaseModel):
@@ -122,8 +122,9 @@ class HotelBookingCreateIn(BaseModel):
     children: int = Field(ge=0, default=0)
     breakfast_count: int = Field(ge=0, default=0)
     customer_name: str = Field(min_length=1, max_length=255)
-    customer_email: EmailStr
-    customer_phone: str | None = None
+    # At least one contact; bank_transfer needs a deliverable email.
+    customer_email: str | None = Field(default=None, max_length=255)
+    customer_phone: str | None = Field(default=None, max_length=64)
     payment_method: Literal["cash_at_property", "bank_transfer"] = "cash_at_property"
     total_price: int = Field(ge=0)
     notes: str | None = None

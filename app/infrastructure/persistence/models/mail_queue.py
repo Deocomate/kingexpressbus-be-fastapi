@@ -1,7 +1,7 @@
 """Mail job queue tables (Gmail SMTP durable queue)."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import BigInteger, DateTime, Index, Integer, String, Text, func
 from sqlalchemy.dialects.mysql import JSON
@@ -21,8 +21,8 @@ class MailJob(Base):
     available_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now()
     )
-    reserved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reserved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -31,5 +31,5 @@ class FailedMailJob(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     payload: Mapped[Any] = mapped_column(JSON)
-    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
     failed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

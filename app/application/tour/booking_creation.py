@@ -9,7 +9,12 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.hotel.shared import BookingError, COUNTED_STATUSES, PAYMENT_METHODS, utcnow
+from app.application.hotel.shared import (
+    COUNTED_STATUSES,
+    PAYMENT_METHODS,
+    BookingError,
+    utcnow,
+)
 from app.infrastructure.persistence.models import Tour, TourBooking
 
 

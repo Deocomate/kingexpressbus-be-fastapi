@@ -16,8 +16,10 @@ class BookingCreateIn(BaseModel):
     booking_date: date
     quantity: int = Field(ge=1)
     customer_name: str
-    customer_phone: str
-    customer_email: EmailStr
+    # At least one contact; online_banking needs a deliverable email.
+    # Validated (DNS / libphonenumber) in the route — see contact_validation.
+    customer_phone: str | None = None
+    customer_email: str | None = None
     dropoff_stop_id: int
     total_price: int
     payment_method: PaymentMethod

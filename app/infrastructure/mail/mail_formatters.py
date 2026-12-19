@@ -12,7 +12,7 @@ _PAYMENT_LABELS = {
 }
 
 
-def format_vnd(amount: int | float | None) -> str:
+def format_vnd(amount: float | None) -> str:
     if amount is None:
         return "0đ"
     try:

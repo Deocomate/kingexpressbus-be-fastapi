@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     mail_from_name: str = "King Express Bus"
     # Empty → web profile email, then mail_from (see mail recipients).
     admin_notify_email: str = ""
+    # Reject customer emails whose domain cannot receive mail (DNS MX check).
+    email_deliverability_check: bool = True
     mail_max_attempts: int = 3
     mail_queue_inline: bool = True
 

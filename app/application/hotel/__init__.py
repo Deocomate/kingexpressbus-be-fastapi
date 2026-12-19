@@ -20,10 +20,10 @@ from .shared import (
 
 __all__ = [
     "ALL_STATUSES",
-    "BookingError",
     "COUNTED_STATUSES",
-    "EmailAction",
     "PAYMENT_METHODS",
+    "BookingError",
+    "EmailAction",
     "ServiceBookingResult",
     "admin_crud",
     "available_inventory",

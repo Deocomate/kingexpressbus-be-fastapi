@@ -16,10 +16,10 @@ EmailAction = Literal["confirmation", "payment_request", "approval", "cancellati
 
 __all__ = [
     "ALL_STATUSES",
+    "COUNTED_STATUSES",
     "Booking",
     "BookingError",
     "BookingResult",
-    "COUNTED_STATUSES",
     "EmailAction",
     "PriceChangedError",
     "_utcnow",

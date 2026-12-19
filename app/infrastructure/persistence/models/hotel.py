@@ -1,7 +1,7 @@
 """Hotel, room types, and hotel booking models."""
 
 from datetime import date, datetime
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -25,20 +25,20 @@ class Hotel(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255))
     slug: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    address: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    short_description: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    description: Mapped[Optional[str]] = mapped_column(LONGTEXT, nullable=True)
-    amenities: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    policies: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    image_list_url: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    map_embedded: Mapped[Optional[str]] = mapped_column(LONGTEXT, nullable=True)
-    check_in_from: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    check_in_to: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    check_out_from: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    check_out_to: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    rating_score: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    rating_label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    short_description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    description: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
+    amenities: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    policies: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    image_list_url: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    map_embedded: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
+    check_in_from: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    check_in_to: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    check_out_from: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    check_out_to: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    rating_score: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    rating_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     rating_count: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
@@ -58,11 +58,11 @@ class HotelRoom(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(255))
     slug: Mapped[str] = mapped_column(String(255), index=True)
     capacity_adults: Mapped[int] = mapped_column(Integer, default=1)
-    bed_label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    size_m2: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    amenities: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    image_list_url: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    bed_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    size_m2: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    amenities: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    image_list_url: Mapped[Any | None] = mapped_column(JSON, nullable=True)
     base_price: Mapped[int] = mapped_column(BigInteger, default=0)
     sale_price: Mapped[int] = mapped_column(BigInteger, default=0)
     breakfast_price: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -79,7 +79,7 @@ class HotelBooking(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     booking_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    user_id: Mapped[Optional[int]] = mapped_column(
+    user_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     hotel_id: Mapped[int] = mapped_column(
@@ -99,12 +99,12 @@ class HotelBooking(Base, TimestampMixin):
     breakfast_unit_price: Mapped[int] = mapped_column(BigInteger, default=0)
     total_price: Mapped[int] = mapped_column(BigInteger, default=0)
     customer_name: Mapped[str] = mapped_column(String(255))
-    customer_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    customer_phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    customer_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
-    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     payment_method: Mapped[str] = mapped_column(String(64), default="cash_at_property")
     payment_status: Mapped[str] = mapped_column(String(32), default="unpaid")
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    hotel_name_snapshot: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    room_name_snapshot: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hotel_name_snapshot: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    room_name_snapshot: Mapped[str | None] = mapped_column(String(255), nullable=True)

@@ -19,6 +19,7 @@ from app.application.auth import customer_accounts
 from app.application.booking import booking_admin_query as booking_query
 from app.application.booking import booking_creation
 from app.application.booking.booking_shared import BookingError, PriceChangedError
+from app.core.contact_validation import ContactError, validate_booking_contact
 from app.core.deps import (
     AppSettings,
     DbSession,
@@ -60,16 +61,29 @@ async def create_booking(
 ) -> BookingCreateOut | JSONResponse:
     rate_limiter.hit(f"booking:ip:{client_ip(request)}", limit=10)
     try:
+        customer_email, customer_phone = await validate_booking_contact(
+            email=body.customer_email,
+            phone=body.customer_phone,
+            require_email=body.payment_method == "online_banking",
+            check_deliverability=settings.email_deliverability_check,
+        )
+    except ContactError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.as_detail()
+        ) from exc
+    try:
         if user is not None:
             booking_user_id = user.id
-        else:
+        elif customer_email:
             guest = await customer_accounts.ensure_customer_user(
                 db,
                 name=body.customer_name,
-                email=str(body.customer_email),
-                phone=body.customer_phone,
+                email=customer_email,
+                phone=customer_phone,
             )
             booking_user_id = guest.id
+        else:
+            booking_user_id = None
 
         booking = await booking_creation.create_booking(
             db,
@@ -77,8 +91,8 @@ async def create_booking(
             booking_date=body.booking_date,
             quantity=body.quantity,
             customer_name=body.customer_name,
-            customer_phone=body.customer_phone,
-            customer_email=str(body.customer_email),
+            customer_phone=customer_phone,
+            customer_email=customer_email,
             dropoff_stop_id=body.dropoff_stop_id,
             total_price=body.total_price,
             payment_method=body.payment_method,

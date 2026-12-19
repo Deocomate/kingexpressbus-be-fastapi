@@ -1,7 +1,7 @@
 """Routes, trips, route stops, and trip blocks."""
 
 from datetime import date, time
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -31,14 +31,14 @@ class Route(Base, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(1000))
     slug: Mapped[str] = mapped_column(String(255), unique=True)
-    title: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    description: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    duration: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    distance_km: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    duration: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    distance_km: Mapped[int | None] = mapped_column(Integer, nullable=True)
     price_default: Mapped[int] = mapped_column(BigInteger, default=0)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    image_list_url: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    content: Mapped[Optional[str]] = mapped_column(LONGTEXT, nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    image_list_url: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    content: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
     available_hotel_pickup: Mapped[bool] = mapped_column(Boolean, default=False)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -96,6 +96,6 @@ class TripBlock(Base, TimestampMixin):
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
     block_type: Mapped[str] = mapped_column(String(255))
-    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     trip: Mapped[Trip] = relationship(back_populates="blocks")

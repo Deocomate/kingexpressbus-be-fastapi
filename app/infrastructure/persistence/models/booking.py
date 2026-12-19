@@ -1,7 +1,7 @@
 """Booking model."""
 
 from datetime import date, datetime
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -23,7 +23,7 @@ class Booking(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     booking_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    user_id: Mapped[Optional[int]] = mapped_column(
+    user_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     trip_id: Mapped[int] = mapped_column(
@@ -31,9 +31,9 @@ class Booking(Base, TimestampMixin):
     )
     booking_date: Mapped[date] = mapped_column(Date)
     customer_name: Mapped[str] = mapped_column(String(255))
-    customer_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    customer_phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    pickup_stop_id: Mapped[Optional[int]] = mapped_column(
+    customer_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pickup_stop_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("stops.id", ondelete="SET NULL"), nullable=True
     )
     dropoff_stop_id: Mapped[int] = mapped_column(
@@ -46,13 +46,13 @@ class Booking(Base, TimestampMixin):
     final_unit_price: Mapped[int] = mapped_column(BigInteger, default=0)
     total_surcharge_amount: Mapped[int] = mapped_column(BigInteger, default=0)
     total_price: Mapped[int] = mapped_column(BigInteger, default=0)
-    surcharge_reason_snapshot: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    surcharge_reason_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
-    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     payment_method: Mapped[str] = mapped_column(String(64), default="cash_on_pickup")
     payment_status: Mapped[str] = mapped_column(String(32), default="unpaid")
-    payment_transaction_id: Mapped[Optional[str]] = mapped_column(
+    payment_transaction_id: Mapped[str | None] = mapped_column(
         String(255), nullable=True
     )
-    payment_log: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    payment_log: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)

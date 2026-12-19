@@ -1,6 +1,6 @@
 """Location models: provinces, district types, districts, stops."""
 
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import BigInteger, ForeignKey, Integer, String
 from sqlalchemy.dialects.mysql import JSON, LONGTEXT
@@ -15,11 +15,11 @@ class Province(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255))
     slug: Mapped[str] = mapped_column(String(255), unique=True)
-    title: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    description: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    image_list_url: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    content: Mapped[Optional[str]] = mapped_column(LONGTEXT, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    image_list_url: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    content: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
     districts: Mapped[list["District"]] = relationship(
@@ -47,11 +47,11 @@ class District(Base, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(255))
     slug: Mapped[str] = mapped_column(String(255), unique=True)
-    title: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    description: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    image_list_url: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    content: Mapped[Optional[str]] = mapped_column(LONGTEXT, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    image_list_url: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    content: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
     province: Mapped[Province] = relationship(back_populates="districts")
@@ -68,7 +68,7 @@ class Stop(Base, TimestampMixin):
         BigInteger, ForeignKey("districts.id", ondelete="CASCADE")
     )
     name: Mapped[str] = mapped_column(String(255))
-    address: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
     district: Mapped[District] = relationship(back_populates="stops")

@@ -5,7 +5,12 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.hotel.shared import BookingError, EmailAction, ServiceBookingResult, utcnow
+from app.application.hotel.shared import (
+    BookingError,
+    EmailAction,
+    ServiceBookingResult,
+    utcnow,
+)
 from app.infrastructure.persistence.models import HotelBooking
 
 

@@ -1,6 +1,6 @@
 """Fleet models: buses and bus services."""
 
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import BigInteger, Column, ForeignKey, Integer, String, Table
 from sqlalchemy.dialects.mysql import JSON, LONGTEXT
@@ -31,7 +31,7 @@ class BusService(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255))
-    icon: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    icon: Mapped[str | None] = mapped_column(String(100), nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -40,11 +40,11 @@ class Bus(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(1000))
-    model_name: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     seat_count: Mapped[int] = mapped_column(Integer)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
-    image_list_url: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
-    content: Mapped[Optional[str]] = mapped_column(LONGTEXT, nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    image_list_url: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    content: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
     services: Mapped[list[BusService]] = relationship(

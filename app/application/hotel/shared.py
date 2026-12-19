@@ -27,10 +27,10 @@ def utcnow() -> datetime:
 
 __all__ = [
     "ALL_STATUSES",
-    "BookingError",
     "COUNTED_STATUSES",
-    "EmailAction",
     "PAYMENT_METHODS",
+    "BookingError",
+    "EmailAction",
     "ServiceBookingResult",
     "utcnow",
 ]

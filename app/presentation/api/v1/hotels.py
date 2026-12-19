@@ -5,12 +5,21 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from sqlalchemy import select
 
 from app.application.auth import customer_accounts
 from app.application.hotel import available_inventory, create_hotel_booking
 from app.application.hotel.shared import BookingError
+from app.core.contact_validation import ContactError, validate_booking_contact
 from app.core.deps import AppSettings, DbSession, get_current_user_optional
 from app.core.rate_limit import client_ip, rate_limiter
 from app.infrastructure.mail import service_mail
@@ -111,16 +120,29 @@ async def create_booking(
 ) -> HotelBookingCreateOut:
     rate_limiter.hit(f"hotel-booking:ip:{client_ip(request)}", limit=10)
     try:
+        customer_email, customer_phone = await validate_booking_contact(
+            email=body.customer_email,
+            phone=body.customer_phone,
+            require_email=body.payment_method == "bank_transfer",
+            check_deliverability=settings.email_deliverability_check,
+        )
+    except ContactError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.as_detail()
+        ) from exc
+    try:
         if user is not None:
             booking_user_id = user.id
-        else:
+        elif customer_email:
             guest = await customer_accounts.ensure_customer_user(
                 db,
                 name=body.customer_name,
-                email=str(body.customer_email),
-                phone=body.customer_phone,
+                email=customer_email,
+                phone=customer_phone,
             )
             booking_user_id = guest.id
+        else:
+            booking_user_id = None
 
         booking = await create_hotel_booking(
             db,
@@ -132,8 +154,8 @@ async def create_booking(
             children=body.children,
             breakfast_count=body.breakfast_count,
             customer_name=body.customer_name,
-            customer_email=str(body.customer_email),
-            customer_phone=body.customer_phone,
+            customer_email=customer_email,
+            customer_phone=customer_phone,
             payment_method=body.payment_method,
             total_price=body.total_price,
             notes=body.notes,

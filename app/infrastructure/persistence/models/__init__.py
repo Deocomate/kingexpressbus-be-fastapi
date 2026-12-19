@@ -27,7 +27,6 @@ __all__ = [
     "Booking",
     "Bus",
     "BusService",
-    "bus_bus_service",
     "District",
     "DistrictType",
     "EmailVerificationToken",
@@ -50,4 +49,5 @@ __all__ = [
     "TripBlock",
     "User",
     "WebProfile",
+    "bus_bus_service",
 ]
