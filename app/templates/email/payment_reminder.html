@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block body %}
+{% import "partials/ui.html" as ui %}
+{# Short on purpose: the seat is already "theirs" (held), the deadline is a
+   concrete clock time, and paying is one click/scan away. #}
+{{ ui.greeting(customer_display) }}
+<p style="{{ ui.P }}">
+  Nhà xe vẫn đang <strong>giữ chỗ</strong> cho Quý khách trên chuyến <strong>{{ route_name }}</strong>
+  lúc {{ start_time }} ngày {{ booking_date_display }}. Chỉ cần chuyển khoản là vé được xác nhận ngay.
+</p>
+<p style="{{ ui.P_EN }}">
+  Your seat on <strong>{{ route_name }}</strong> at {{ start_time }} on {{ booking_date_display }} is still
+  being held for you. Complete the bank transfer and your ticket is confirmed instantly.
+</p>
+{% call ui.callout("warn", "Giữ chỗ đến " ~ (payment_deadline_display or payment_deadline_time) ~ (" (còn khoảng " ~ payment_time_left_display ~ ")" if payment_time_left_display else ""), "Seat held until " ~ (payment_deadline_display or payment_deadline_time) ~ (" (about " ~ payment_time_left_display_en ~ " left)" if payment_time_left_display_en else "")) %}
+  Sau thời điểm này, chỗ sẽ được mở lại cho khách khác.
+  <br><span style="color:#6B7280;font-size:13px">After that the seat is released to other passengers.</span>
+{% endcall %}
+{% if payment_url %}
+{{ ui.button(payment_url, "Thanh toán " ~ total_price_display, "Pay now") }}
+{% endif %}
+{% if qr_url %}
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin:4px 0 16px 0">
+  <tr>
+    <td align="center" style="padding:16px;border:1px solid #E5E7EB;border-radius:6px;font-family:{{ ui.FONT }};font-size:13px;color:#6B7280">
+      Hoặc quét mã QR bằng ứng dụng ngân hàng / Or scan with your banking app
+      <img src="{{ qr_url }}" alt="VietQR {{ transfer_content }}" width="200" style="display:block;margin:12px auto 0 auto;width:200px;max-width:100%;height:auto;border:0">
+      {% if transfer_content %}
+      <div style="margin-top:8px">Nội dung / Memo: <strong style="color:#B91C1C">{{ transfer_content }}</strong></div>
+      {% endif %}
+    </td>
+  </tr>
+</table>
+{% endif %}
+<p style="margin:0 0 20px 0;font-size:13px;line-height:1.6;color:#6B7280">
+  Nếu Quý khách đã chuyển khoản, vui lòng bỏ qua email này — hệ thống sẽ gửi xác nhận khi nhận được tiền.
+  {% if web_phone or zalo_url %}Cần hỗ trợ thanh toán? Liên hệ{% if web_phone %} hotline <a href="tel:{{ web_phone }}" style="{{ ui.LINK }}">{{ web_phone }}</a>{% endif %}{% if zalo_url %} hoặc <a href="{{ zalo_url }}" style="{{ ui.LINK }}">Zalo</a>{% endif %}.{% endif %}
+  <br>Already paid? Please ignore this email — you will get a confirmation once the payment arrives.
+  {% if web_phone or zalo_url %}Need help paying? Contact us{% if web_phone %} at {{ web_phone }}{% endif %}{% if zalo_url %} or on Zalo{% endif %}.{% endif %}
+</p>
+{% include "partials/booking_details_table.html" %}
+{% endblock %}

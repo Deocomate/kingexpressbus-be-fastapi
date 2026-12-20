@@ -10,7 +10,9 @@
   Your seat is available. Please pay by bank transfer to hold it — you will receive a confirmation
   email as soon as the payment arrives.
 </p>
-{% call ui.callout("warn", "Vui lòng thanh toán trong " ~ payment_timeout_minutes ~ " phút" ~ (" (trước " ~ payment_deadline_display ~ ")" if payment_deadline_display else "") ~ ".", "Please pay within " ~ payment_timeout_minutes ~ " minutes" ~ (" (before " ~ payment_deadline_display ~ ")" if payment_deadline_display else "") ~ ".") %}
+{% set window_vi = payment_window_display or (payment_timeout_minutes ~ " phút") %}
+{% set window_en = payment_window_display_en or (payment_timeout_minutes ~ " minutes") %}
+{% call ui.callout("warn", "Vui lòng thanh toán trong " ~ window_vi ~ (" (trước " ~ payment_deadline_display ~ ")" if payment_deadline_display else "") ~ ".", "Please pay within " ~ window_en ~ (" (before " ~ payment_deadline_display ~ ")" if payment_deadline_display else "") ~ ".") %}
   Quá thời gian này, vé sẽ tự động bị hủy.
   <br><span style="color:#6B7280;font-size:13px">After that the booking is cancelled automatically.</span>
 {% endcall %}

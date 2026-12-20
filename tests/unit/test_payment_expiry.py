@@ -154,3 +154,93 @@ def test_payment_expired_mail() -> None:
     subject, html = render_booking_mail("payment_expired", _mail_details())
     assert "Quá thời gian thanh toán" in subject
     assert "tự động bị hủy" in html and "0912345678" in html
+
+
+# --- 6h / 2h deadline, cap before departure, reminder -----------------------
+
+from datetime import date, datetime, time
+
+
+def _at(hour: int, minute: int = 0, day: int = 20) -> datetime:
+    return datetime(2026, 12, day, hour, minute)
+
+
+def test_far_trip_gets_six_hours() -> None:
+    confirmed = _at(1)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(1, day=23), SETTINGS)
+    assert deadline == confirmed + timedelta(hours=6)
+
+
+def test_trip_within_a_day_gets_two_hours() -> None:
+    confirmed = _at(1)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(20), SETTINGS)
+    assert deadline == confirmed + timedelta(hours=2)
+
+
+def test_deadline_capped_one_hour_before_departure() -> None:
+    confirmed = _at(1)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(2, 30), SETTINGS)
+    assert deadline == _at(1, 30)
+
+
+def test_deadline_never_shorter_than_30_minutes() -> None:
+    confirmed = _at(1)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(1, 40), SETTINGS)
+    assert deadline == confirmed + timedelta(minutes=30)
+
+
+def test_departure_uses_app_timezone() -> None:
+    # 18:00 in Vietnam (UTC+7) is 11:00 UTC.
+    assert payment_expiry.departure_utc(date(2026, 12, 20), time(18, 0), SETTINGS) == _at(11)
+
+
+def test_stored_deadline_wins_over_legacy_timeout() -> None:
+    booking = _booking(minutes_ago=30)
+    booking.payment_deadline_at = booking.confirmed_at + timedelta(hours=6)
+    assert not payment_expiry.is_overdue(booking, SETTINGS)
+    assert payment_expiry.payment_window(booking, SETTINGS) == timedelta(hours=6)
+
+
+def test_reminder_lead() -> None:
+    assert payment_expiry.reminder_lead(timedelta(hours=6)) == timedelta(hours=1)
+    assert payment_expiry.reminder_lead(timedelta(hours=2)) == timedelta(minutes=30)
+    assert payment_expiry.reminder_lead(timedelta(minutes=30)) is None
+
+
+def test_format_duration() -> None:
+    assert payment_expiry.format_duration(timedelta(hours=6)) == "6 giờ"
+    assert payment_expiry.format_duration(timedelta(minutes=90)) == "1 giờ 30 phút"
+    assert payment_expiry.format_duration(timedelta(minutes=45), "en") == "45 minutes"
+
+
+@pytest.mark.asyncio
+async def test_reminder_due_only_inside_lead() -> None:
+    now = _utcnow()
+    due = _booking(minutes_ago=5 * 60 + 10, payment_reminder_sent_at=None)
+    due.payment_deadline_at = due.confirmed_at + timedelta(hours=6)  # 50 min left
+    early = _booking(minutes_ago=60, payment_reminder_sent_at=None)
+    early.payment_deadline_at = now + timedelta(minutes=59)  # 2h window, lead 30m
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [due, early]
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=result)
+    ids = await payment_expiry.due_payment_reminders(db, SETTINGS)
+    assert ids == [7]
+    assert due.payment_reminder_sent_at is not None
+    assert early.payment_reminder_sent_at is None
+
+
+def test_payment_reminder_mail() -> None:
+    subject, html = render_booking_mail(
+        "payment_reminder",
+        _mail_details(payment_deadline_time="07:15", payment_time_left_display="50 phút"),
+    )
+    assert "07:15" in subject
+    assert "giữ chỗ" in html and "50 phút" in html
+
+
+def test_payment_request_mail_states_window() -> None:
+    _subject, html = render_booking_mail(
+        "payment_request", _mail_details(payment_window_display="6 giờ")
+    )
+    assert "6 giờ" in html

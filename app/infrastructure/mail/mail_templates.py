@@ -16,6 +16,7 @@ _SUBJECTS = {
     "approval": "Xác nhận đặt vé / Booking Confirmed",
     "payment_success": "Đặt vé thành công - Đã giữ chỗ / Payment Received - Seat Reserved",
     "payment_expired": "Quá thời gian thanh toán - Vé đã hủy / Payment Time Expired - Booking Cancelled",
+    "payment_reminder": "Nhắc thanh toán giữ chỗ / Payment Reminder",
     "cancellation": "Hủy đặt vé / Booking Cancelled",
 }
 
@@ -25,6 +26,7 @@ _TEMPLATE_NAMES = {
     "approval": "approval.html",
     "payment_success": "payment_success.html",
     "payment_expired": "payment_expired.html",
+    "payment_reminder": "payment_reminder.html",
     "cancellation": "cancellation.html",
 }
 
@@ -66,6 +68,14 @@ def render_booking_mail(kind: str, details: dict[str, Any]) -> tuple[str, str]:
     code = details.get("booking_code") or ""
     subject_base = _SUBJECTS[kind]
     subject = f"{subject_base} #{code}" if code else subject_base
+    deadline_time = details.get("payment_deadline_time")
+    if kind == "payment_reminder" and deadline_time:
+        # A concrete clock time in the subject gets the email opened and acted on.
+        subject = (
+            f"Ghế của Quý khách được giữ đến {deadline_time} - vui lòng thanh toán"
+            f" / Seat held until {deadline_time}"
+            + (f" #{code}" if code else "")
+        )
     html = _env().get_template(_TEMPLATE_NAMES[kind]).render(
         **details,
         mail_kind=kind,

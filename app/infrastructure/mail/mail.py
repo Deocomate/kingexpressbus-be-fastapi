@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking import payment_expiry
 from app.application.booking.booking_notes import extract_hotel_pickup_address
+from app.application.booking.booking_shared import _utcnow
 from app.core.config import Settings
 from app.infrastructure.mail import mail_queue
 from app.infrastructure.mail.mail_formatters import (
@@ -117,12 +118,18 @@ async def prepare_mail_details(
 
     deadline = payment_expiry.as_utc(payment_expiry.payment_deadline(booking, settings))
     deadline_display = ""
+    deadline_time = ""
     if deadline is not None:
         try:
             local = deadline.astimezone(ZoneInfo(settings.app_timezone))
         except Exception:
             local = deadline
         deadline_display = local.strftime("%H:%M %d/%m/%Y")
+        deadline_time = local.strftime("%H:%M")
+    window = payment_expiry.payment_window(booking, settings)
+    time_left = None
+    if deadline is not None:
+        time_left = max(deadline.replace(tzinfo=None) - _utcnow(), timedelta(0))
 
     website_url = settings.frontend_base_url.rstrip("/")
     logo_raw = profile.logo_url if profile else None
@@ -169,6 +176,19 @@ async def prepare_mail_details(
         "qr_url": transfer.get("qr_url", ""),
         "payment_timeout_minutes": settings.sepay_payment_timeout_minutes,
         "payment_deadline_display": deadline_display,
+        "payment_deadline_time": deadline_time,
+        "payment_window_display": (
+            payment_expiry.format_duration(window) if window is not None else ""
+        ),
+        "payment_window_display_en": (
+            payment_expiry.format_duration(window, "en") if window is not None else ""
+        ),
+        "payment_time_left_display": (
+            payment_expiry.format_duration(time_left) if time_left is not None else ""
+        ),
+        "payment_time_left_display_en": (
+            payment_expiry.format_duration(time_left, "en") if time_left is not None else ""
+        ),
         "cancel_reason": None,
     }
 

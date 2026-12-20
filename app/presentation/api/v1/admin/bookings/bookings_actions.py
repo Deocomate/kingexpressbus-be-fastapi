@@ -39,7 +39,9 @@ async def admin_confirm(
             detail="Only pending bookings can be confirmed",
         )
     try:
-        result = await booking_status.update_booking_status(db, booking_id, "confirmed")
+        result = await booking_status.update_booking_status(
+            db, booking_id, "confirmed", settings=settings
+        )
         await db.commit()
         await db.refresh(result.booking)
     except BookingError as exc:

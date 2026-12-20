@@ -61,4 +61,10 @@ class Booking(Base, TimestampMixin):
     paid_via: Mapped[str | None] = mapped_column(String(32), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     payment_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Bank-transfer deadline, fixed at confirmation (see payment_expiry), and
+    # when the "pay soon" reminder email went out.
+    payment_deadline_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    payment_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

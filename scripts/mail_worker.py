@@ -1,4 +1,4 @@
-"""Poll mail_jobs and send via Gmail SMTP; also cancel overdue bank-transfer bookings."""
+"""Poll mail_jobs and send via Gmail SMTP; also remind and cancel unpaid bank-transfer bookings."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ logging.basicConfig(
 logger = logging.getLogger("mail_worker")
 
 _stop = False
-# How often to look for confirmed bank-transfer bookings past their deadline.
+# How often to look for bank-transfer bookings due a reminder or past their deadline.
 EXPIRY_SWEEP_SECONDS = 30.0
 
 
@@ -47,6 +47,8 @@ async def run_worker(*, sleep_seconds: float, once: bool) -> None:
                 next_sweep = time.monotonic() + EXPIRY_SWEEP_SECONDS
                 async with AsyncSessionLocal() as session:
                     await payment_expiry.run_payment_expiry(session, settings)
+                async with AsyncSessionLocal() as session:
+                    await payment_expiry.run_payment_reminders(session, settings)
             async with AsyncSessionLocal() as session:
                 claimed = await mail_queue.process_one_available(
                     session, settings=settings

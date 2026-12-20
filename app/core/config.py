@@ -93,9 +93,17 @@ class Settings(BaseSettings):
     sepay_webhook_api_key: str = ""  # my.sepay.vn webhook → Security: API Key
     sepay_payment_prefix: str = "KEB"
     sepay_qr_base_url: str = "https://qr.sepay.vn/img"
-    # Minutes a confirmed bank-transfer booking stays payable before it is
-    # cancelled automatically (counted from admin confirmation).
+    # Legacy fixed deadline, only for bookings confirmed before
+    # payment_deadline_at existed.
     sepay_payment_timeout_minutes: int = 15
+    # Bank-transfer deadline counted from admin confirmation: 6h normally,
+    # 2h when the trip leaves within 24h, never later than 1h before
+    # departure and never shorter than 30 minutes.
+    payment_window_hours: int = 6
+    payment_window_hours_near: int = 2
+    payment_near_departure_hours: int = 24
+    payment_cutoff_before_departure_minutes: int = 60
+    payment_min_window_minutes: int = 30
 
     mail_host: str = "smtp.gmail.com"
     mail_port: int = 587

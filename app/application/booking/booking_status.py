@@ -6,12 +6,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking import booking_notes as notes
+from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import (
     BookingError,
     BookingResult,
     EmailAction,
     _utcnow,
 )
+from app.core.config import Settings, get_settings
 from app.infrastructure.persistence.models import Booking
 
 
@@ -21,6 +23,7 @@ async def update_booking_status(
     status: str,
     *,
     notes_text: str | None = None,
+    settings: Settings | None = None,
 ) -> BookingResult:
     booking = (
         await db.execute(
@@ -38,6 +41,9 @@ async def update_booking_status(
 
     if is_pending_to_confirmed:
         booking.confirmed_at = _utcnow()
+        await payment_expiry.assign_payment_deadline(
+            db, booking, settings or get_settings()
+        )
         email_action = (
             "payment_request"
             if booking.payment_method == "online_banking"

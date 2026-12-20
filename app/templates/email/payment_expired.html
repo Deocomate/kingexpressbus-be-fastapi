@@ -3,11 +3,11 @@
 {% import "partials/ui.html" as ui %}
 {{ ui.greeting(customer_display) }}
 <p style="{{ ui.P }}">
-  Đã quá {{ payment_timeout_minutes }} phút kể từ khi nhà xe xác nhận chỗ mà hệ thống chưa nhận được
+  Đã quá {{ payment_window_display or (payment_timeout_minutes ~ ' phút') }} kể từ khi nhà xe xác nhận chỗ mà hệ thống chưa nhận được
   chuyển khoản, nên đặt vé dưới đây đã tự động bị hủy và chỗ ngồi đã được mở lại.
 </p>
 <p style="{{ ui.P_EN }}">
-  We did not receive your bank transfer within {{ payment_timeout_minutes }} minutes of confirmation,
+  We did not receive your bank transfer within {{ payment_window_display_en or (payment_timeout_minutes ~ ' minutes') }} of confirmation,
   so the booking below was cancelled automatically and the seat released.
 </p>
 {% call ui.callout("danger", "Quý khách đã chuyển khoản?", "Already paid?") %}
