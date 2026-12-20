@@ -67,4 +67,8 @@ class Booking(Base, TimestampMixin):
     payment_reminder_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )
+    # Admin-only follow-up: who contacted the customer, when, and a note.
+    staff_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contacted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    contacted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

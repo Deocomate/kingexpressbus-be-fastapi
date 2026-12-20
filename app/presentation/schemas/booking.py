@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 PaymentMethod = Literal["cash_on_pickup", "online_banking"]
 BookingStatus = Literal["pending", "confirmed", "completed", "cancelled"]
@@ -86,6 +86,17 @@ class AdminBookingOut(BookingOut):
     paid_via: str | None = None
     paid_at: datetime | None = None
     payment_note: str | None = None
+    staff_note: str | None = None
+    contacted_by: str | None = None
+    contacted_at: datetime | None = None
+
+    @field_validator("contacted_at")
+    @classmethod
+    def _contacted_at_utc(cls, value: datetime | None) -> datetime | None:
+        # Stored as naive UTC; mark it so browsers show local time.
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class BookingReceiptOut(BaseModel):
@@ -190,6 +201,16 @@ class BookingPaymentUpdateIn(BaseModel):
     paid_amount: int | None = Field(default=None, ge=0)
     paid_via: PaidVia | None = None
     payment_note: str | None = Field(default=None, max_length=255)
+
+
+class BookingStaffNoteIn(BaseModel):
+    """Admin follow-up. Only the fields sent are changed.
+
+    ``contacted_by`` set → stamped "contacted now by <name>"; ``null`` → cleared.
+    """
+
+    staff_note: str | None = Field(default=None, max_length=1000)
+    contacted_by: str | None = Field(default=None, max_length=64)
 
 
 class BookingCancelIn(BaseModel):

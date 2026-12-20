@@ -1,11 +1,16 @@
-"""Admin booking status actions: confirm / complete / cancel / generic status patch."""
+"""Admin booking actions: confirm / complete / cancel / status / payment / staff note."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 from app.application.booking import booking_admin_query as booking_query
-from app.application.booking import booking_cancel, booking_payment, booking_status
+from app.application.booking import (
+    booking_cancel,
+    booking_payment,
+    booking_staff_note,
+    booking_status,
+)
 from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import BookingError
 from app.core.deps import AppSettings, DbSession
@@ -15,6 +20,7 @@ from app.presentation.schemas.booking import (
     BookingActionOut,
     BookingCancelIn,
     BookingPaymentUpdateIn,
+    BookingStaffNoteIn,
     BookingStatusUpdateIn,
 )
 
@@ -192,5 +198,34 @@ async def admin_update_payment(
     return BookingActionOut(
         success=True,
         message="Payment updated",
+        booking=booking_out(booking),
+    )
+
+
+@router.patch("/{booking_id}/staff-note", response_model=BookingActionOut)
+async def admin_update_staff_note(
+    booking_id: int,
+    body: BookingStaffNoteIn,
+    db: DbSession,
+    settings: AppSettings,
+    _admin: AdminUser,
+    _origin: SameOrigin,
+) -> BookingActionOut:
+    """Internal follow-up: "<name> đã liên hệ" stamp and a free-text note."""
+    try:
+        booking = await booking_staff_note.update_staff_note(
+            db, booking_id, **body.model_dump(exclude_unset=True)
+        )
+        await db.commit()
+        await db.refresh(booking)
+    except BookingError as exc:
+        await db.rollback()
+        raise HTTPException(exc.status_code, detail=exc.message) from exc
+
+    await booking_query.attach_trip_details(db, [booking])
+    payment_expiry.attach_payment_state([booking], settings)
+    return BookingActionOut(
+        success=True,
+        message="Staff note updated",
         booking=booking_out(booking),
     )
