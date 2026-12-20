@@ -213,6 +213,17 @@ class BookingStaffNoteIn(BaseModel):
     contacted_by: str | None = Field(default=None, max_length=64)
 
 
+class BookingRestoreIn(BaseModel):
+    """Bring a cancelled booking back as held (confirmed, unpaid).
+
+    ``transfer``: wait for the bank transfer with a fresh deadline;
+    ``cash``: switch to pay at the office / on board, no deadline.
+    """
+
+    mode: Literal["transfer", "cash"] = "transfer"
+    send_email: bool = True
+
+
 class BookingCancelIn(BaseModel):
     reason: str | None = None
 

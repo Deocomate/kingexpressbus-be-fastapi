@@ -1,4 +1,4 @@
-"""Admin booking actions: confirm / complete / cancel / status / payment / staff note."""
+"""Admin booking actions: confirm / complete / cancel / restore / status / payment / staff note."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from app.application.booking import booking_admin_query as booking_query
 from app.application.booking import (
     booking_cancel,
     booking_payment,
+    booking_restore,
     booking_staff_note,
     booking_status,
 )
@@ -20,6 +21,7 @@ from app.presentation.schemas.booking import (
     BookingActionOut,
     BookingCancelIn,
     BookingPaymentUpdateIn,
+    BookingRestoreIn,
     BookingStaffNoteIn,
     BookingStatusUpdateIn,
 )
@@ -228,4 +230,36 @@ async def admin_update_staff_note(
         success=True,
         message="Staff note updated",
         booking=booking_out(booking),
+    )
+
+
+@router.post("/{booking_id}/restore", response_model=BookingActionOut)
+async def admin_restore(
+    booking_id: int,
+    body: BookingRestoreIn,
+    background_tasks: BackgroundTasks,
+    db: DbSession,
+    settings: AppSettings,
+    _admin: AdminUser,
+    _origin: SameOrigin,
+) -> BookingActionOut:
+    """Cancelled → held again (e.g. the customer replied after the deadline)."""
+    try:
+        result = await booking_restore.restore_booking(
+            db, booking_id, mode=body.mode, settings=settings
+        )
+        await db.commit()
+        await db.refresh(result.booking)
+    except BookingError as exc:
+        await db.rollback()
+        raise HTTPException(exc.status_code, detail=exc.message) from exc
+
+    if body.send_email and result.email_action:
+        background_tasks.add_task(bg_mail, booking_id, result.email_action, settings)
+    await booking_query.attach_trip_details(db, [result.booking])
+    payment_expiry.attach_payment_state([result.booking], settings)
+    return BookingActionOut(
+        success=True,
+        message="Booking restored",
+        booking=booking_out(result.booking),
     )

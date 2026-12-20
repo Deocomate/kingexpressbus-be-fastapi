@@ -154,8 +154,13 @@ def is_overdue(booking: Booking, settings: Settings, now: datetime | None = None
 
 
 def is_payment_expired(booking: Booking) -> bool:
-    """True when the booking was cancelled because the deadline passed."""
-    return notes.notes_contain(booking.notes, notes.NOTE_PAYMENT_EXPIRED_PREFIX)
+    """True when the booking is cancelled because the deadline passed.
+
+    A booking restored afterwards keeps the note but is no longer expired.
+    """
+    return booking.status == "cancelled" and notes.notes_contain(
+        booking.notes, notes.NOTE_PAYMENT_EXPIRED_PREFIX
+    )
 
 
 def attach_payment_state(bookings: Iterable[Booking], settings: Settings) -> None:
