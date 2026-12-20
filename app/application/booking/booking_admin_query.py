@@ -6,9 +6,10 @@ from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.application.booking.booking_shared import ALL_STATUSES
-from app.infrastructure.persistence.models import Booking, Trip
+from app.infrastructure.persistence.models import Booking, Bus, Province, Route, Stop, Trip
 
 
 async def get_booking_by_code(db: AsyncSession, code: str) -> Booking | None:
@@ -57,10 +58,16 @@ async def list_bookings_admin(
             stmt = stmt.where(Booking.status == status_filter)
         if q:
             like = f"%{q}%"
+            route_trips = (
+                select(Trip.id)
+                .join(Route, Trip.route_id == Route.id)
+                .where(Route.name.like(like))
+            )
             stmt = stmt.where(
                 (Booking.booking_code.like(like))
                 | (Booking.customer_name.like(like))
                 | (Booking.customer_phone.like(like))
+                | (Booking.trip_id.in_(route_trips))
             )
         # Newest booking requests first (created_at), not departure date.
         stmt = stmt.order_by(Booking.created_at.desc(), Booking.id.desc())
@@ -71,17 +78,55 @@ async def list_bookings_admin(
     return list(result.scalars().all()), total
 
 
-async def attach_trip_start_time(db: AsyncSession, bookings: list[Booking]) -> None:
-    """Expose each booking's trip departure time as `trip_start_time` for admin output."""
+async def attach_trip_details(db: AsyncSession, bookings: list[Booking]) -> None:
+    """Expose departure time, route (from → to), bus and stop names for admin output."""
     trip_ids = {b.trip_id for b in bookings}
     if not trip_ids:
         return
+    start = aliased(Province)
+    end = aliased(Province)
     rows = (
-        await db.execute(select(Trip.id, Trip.start_time).where(Trip.id.in_(trip_ids)))
+        await db.execute(
+            select(
+                Trip.id,
+                Trip.start_time,
+                Route.name,
+                start.name,
+                end.name,
+                Bus.name,
+            )
+            .join(Route, Trip.route_id == Route.id)
+            .outerjoin(start, Route.province_start_id == start.id)
+            .outerjoin(end, Route.province_end_id == end.id)
+            .outerjoin(Bus, Trip.bus_id == Bus.id)
+            .where(Trip.id.in_(trip_ids))
+        )
     ).all()
-    start_by_trip = {trip_id: start for trip_id, start in rows}
+    trips = {row[0]: row[1:] for row in rows}
+
+    stop_ids = {
+        sid
+        for b in bookings
+        for sid in (b.pickup_stop_id, b.dropoff_stop_id)
+        if sid is not None
+    }
+    stop_names: dict[int, str] = {}
+    if stop_ids:
+        stop_names = dict(
+            (await db.execute(select(Stop.id, Stop.name).where(Stop.id.in_(stop_ids)))).all()
+        )
+
     for booking in bookings:
-        booking.trip_start_time = start_by_trip.get(booking.trip_id)
+        start_time, route_name, from_name, to_name, bus_name = trips.get(
+            booking.trip_id, (None, None, None, None, None)
+        )
+        booking.trip_start_time = start_time
+        booking.route_name = route_name
+        booking.route_from = from_name
+        booking.route_to = to_name
+        booking.bus_name = bus_name
+        booking.pickup_stop_name = stop_names.get(booking.pickup_stop_id)
+        booking.dropoff_stop_name = stop_names.get(booking.dropoff_stop_id)
 
 
 async def count_bookings_by_status(db: AsyncSession) -> dict[str, int]:

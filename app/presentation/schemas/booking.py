@@ -76,6 +76,12 @@ class BookingOut(BaseModel):
 class AdminBookingOut(BookingOut):
     """Admin view — adds the cash-collection record (never shown to customers)."""
 
+    route_name: str | None = None
+    route_from: str | None = None
+    route_to: str | None = None
+    bus_name: str | None = None
+    pickup_stop_name: str | None = None
+    dropoff_stop_name: str | None = None
     paid_amount: int | None = None
     paid_via: str | None = None
     paid_at: datetime | None = None

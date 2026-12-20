@@ -185,7 +185,7 @@ async def admin_update_payment(
         await db.rollback()
         raise HTTPException(exc.status_code, detail=exc.message) from exc
 
-    await booking_query.attach_trip_start_time(db, [booking])
+    await booking_query.attach_trip_details(db, [booking])
     payment_expiry.attach_payment_state([booking], settings)
     return BookingActionOut(
         success=True,

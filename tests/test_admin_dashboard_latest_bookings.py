@@ -57,7 +57,9 @@ async def test_non_upcoming_keeps_existing_status_and_search_filters() -> None:
     compiled = str(db.scalar.call_args.args[0])
     assert "bookings.status =" in compiled
     assert "bookings.booking_code LIKE" in compiled
-    assert "trips" not in compiled  # no departure join needed outside upcoming mode
+    assert "routes.name LIKE" in compiled  # search also matches the route name
+    # No departure join outside upcoming mode (route search is an IN subquery).
+    assert "JOIN trips ON bookings.trip_id" not in compiled
 
     page_query = str(db.execute.call_args.args[0])
     assert "ORDER BY bookings.created_at" in page_query
