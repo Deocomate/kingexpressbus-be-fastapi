@@ -220,8 +220,11 @@ async def create_booking(
         block_type=block_type,
     )
     if quantity > avail:
+        # Customer-facing: never reveal how many seats are left (see
+        # docs/business-rules.md "Seat availability is never shown as a count").
         raise BookingError(
-            f"Not enough seats: requested {quantity}, available {avail}"
+            "Chuyến xe không còn đủ chỗ cho số vé đã chọn. "
+            "Vui lòng giảm số vé hoặc chọn chuyến khác."
         )
 
     customer_notes = notes.strip_user_text(notes_text)

@@ -89,10 +89,15 @@ class AdminBookingOut(BookingOut):
     staff_note: str | None = None
     contacted_by: str | None = None
     contacted_at: datetime | None = None
+    deleted_at: datetime | None = None
+    deleted_by: str | None = None
+    deleted_from_status: str | None = None
 
-    @field_validator("contacted_at")
+    @field_validator(
+        "contacted_at", "deleted_at", "created_at", "confirmed_at", "paid_at"
+    )
     @classmethod
-    def _contacted_at_utc(cls, value: datetime | None) -> datetime | None:
+    def _naive_utc(cls, value: datetime | None) -> datetime | None:
         # Stored as naive UTC; mark it so browsers show local time.
         if value is not None and value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
@@ -222,6 +227,18 @@ class BookingRestoreIn(BaseModel):
 
     mode: Literal["transfer", "cash"] = "transfer"
     send_email: bool = True
+
+
+class BookingTrashIn(BaseModel):
+    """Move bookings (e.g. duplicates) to the trash."""
+
+    ids: list[int] = Field(min_length=1, max_length=100)
+    deleted_by: str | None = Field(default=None, max_length=64)
+
+
+class BookingTrashOut(BaseModel):
+    success: bool
+    count: int
 
 
 class BookingCancelIn(BaseModel):

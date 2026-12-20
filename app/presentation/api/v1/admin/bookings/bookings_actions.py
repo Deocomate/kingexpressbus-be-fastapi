@@ -1,4 +1,4 @@
-"""Admin booking actions: confirm / complete / cancel / restore / status / payment / staff note."""
+"""Admin booking actions: confirm / complete / cancel / restore / trash / status / payment / staff note."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from app.application.booking import (
     booking_restore,
     booking_staff_note,
     booking_status,
+    booking_trash,
 )
 from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import BookingError
@@ -24,6 +25,8 @@ from app.presentation.schemas.booking import (
     BookingRestoreIn,
     BookingStaffNoteIn,
     BookingStatusUpdateIn,
+    BookingTrashIn,
+    BookingTrashOut,
 )
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
@@ -262,4 +265,45 @@ async def admin_restore(
         success=True,
         message="Booking restored",
         booking=booking_out(result.booking),
+    )
+
+
+@router.post("/trash", response_model=BookingTrashOut)
+async def admin_trash_bookings(
+    body: BookingTrashIn,
+    db: DbSession,
+    admin: AdminUser,
+    _origin: SameOrigin,
+) -> BookingTrashOut:
+    """Move bookings (e.g. duplicates) to the trash. No email is sent."""
+    count = await booking_trash.trash_bookings(
+        db, body.ids, deleted_by=body.deleted_by or admin.name
+    )
+    await db.commit()
+    return BookingTrashOut(success=True, count=count)
+
+
+@router.post("/{booking_id}/untrash", response_model=BookingActionOut)
+async def admin_untrash_booking(
+    booking_id: int,
+    db: DbSession,
+    settings: AppSettings,
+    _admin: AdminUser,
+    _origin: SameOrigin,
+) -> BookingActionOut:
+    """Take a booking out of the trash, back to the status it had."""
+    try:
+        booking = await booking_trash.untrash_booking(db, booking_id, settings=settings)
+        await db.commit()
+        await db.refresh(booking)
+    except BookingError as exc:
+        await db.rollback()
+        raise HTTPException(exc.status_code, detail=exc.message) from exc
+
+    await booking_query.attach_trip_details(db, [booking])
+    payment_expiry.attach_payment_state([booking], settings)
+    return BookingActionOut(
+        success=True,
+        message="Booking restored from trash",
+        booking=booking_out(booking),
     )

@@ -82,6 +82,15 @@ def test_schema_distinguishes_unset_from_null() -> None:
 def test_contacted_at_serialized_as_utc() -> None:
     from app.presentation.schemas.booking import AdminBookingOut
 
-    validator = AdminBookingOut._contacted_at_utc
+    validator = AdminBookingOut._naive_utc
     out = validator(datetime(2026, 12, 20, 12, 27))
     assert out is not None and out.utcoffset().total_seconds() == 0
+
+
+def test_booked_on_filter_uses_vietnam_days() -> None:
+    from datetime import date
+
+    from app.application.booking.booking_admin_query import _vn_day_start_utc
+
+    # 20/12 in Vietnam starts at 19/12 17:00 UTC.
+    assert _vn_day_start_utc(date(2026, 12, 20)) == datetime(2026, 12, 19, 17, 0)

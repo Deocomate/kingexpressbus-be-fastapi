@@ -71,4 +71,11 @@ class Booking(Base, TimestampMixin):
     staff_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     contacted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     contacted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Trash: set when an admin deletes the booking (status is also set to
+    # cancelled; restore returns to deleted_from_status).
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
+    deleted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    deleted_from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -21,7 +21,9 @@ async def dashboard_stats(db: DbSession, _: AdminUser) -> DashboardStatsOut:
     today = date.today()
     total_today = int(
         await db.scalar(
-            select(func.count()).select_from(Booking).where(Booking.booking_date == today)
+            select(func.count())
+            .select_from(Booking)
+            .where(Booking.booking_date == today, Booking.deleted_at.is_(None))
         )
         or 0
     )
@@ -50,7 +52,9 @@ async def dashboard_stats(db: DbSession, _: AdminUser) -> DashboardStatsOut:
     )
     status_rows = (
         await db.execute(
-            select(Booking.status, func.count()).group_by(Booking.status)
+            select(Booking.status, func.count())
+            .where(Booking.deleted_at.is_(None))
+            .group_by(Booking.status)
         )
     ).all()
     status_counts = {str(s): int(c) for s, c in status_rows}

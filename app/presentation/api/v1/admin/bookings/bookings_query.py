@@ -30,6 +30,9 @@ async def admin_list_bookings(
     route_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    created_from: date | None = None,
+    created_to: date | None = None,
+    trash: bool = False,
 ) -> Paginated[AdminBookingOut]:
     """`upcoming=true` filters to
     next 10 pending/confirmed bookings ordered by departure (status/q/page ignored).
@@ -46,6 +49,9 @@ async def admin_list_bookings(
         route_id=route_id,
         date_from=date_from,
         date_to=date_to,
+        created_from=created_from,
+        created_to=created_to,
+        trash=trash,
     )
     await booking_query.attach_trip_details(db, items)
     payment_expiry.attach_payment_state(items, settings)
@@ -64,9 +70,16 @@ async def admin_booking_counts(
     route_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    created_from: date | None = None,
+    created_to: date | None = None,
 ) -> dict[str, int]:
     return await booking_query.count_bookings_by_status(
-        db, route_id=route_id, date_from=date_from, date_to=date_to
+        db,
+        route_id=route_id,
+        date_from=date_from,
+        date_to=date_to,
+        created_from=created_from,
+        created_to=created_to,
     )
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,10 +24,19 @@ async def get_booking_by_id(db: AsyncSession, booking_id: int) -> Booking | None
 async def list_bookings_for_user(db: AsyncSession, user_id: int) -> list[Booking]:
     result = await db.execute(
         select(Booking)
-        .where(Booking.user_id == user_id)
+        .where(Booking.user_id == user_id, Booking.deleted_at.is_(None))
         .order_by(Booking.booking_date.desc(), Booking.id.desc())
     )
     return list(result.scalars().all())
+
+
+# Vietnam has no DST: a booking day in local time is a fixed UTC window.
+_VN_OFFSET = timedelta(hours=7)
+
+
+def _vn_day_start_utc(day: date) -> datetime:
+    """00:00 of `day` in Vietnam, as naive UTC (how created_at is stored)."""
+    return datetime.combine(day, time.min) - _VN_OFFSET
 
 
 def _apply_trip_filters(
@@ -36,8 +45,17 @@ def _apply_trip_filters(
     route_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    created_from: date | None = None,
+    created_to: date | None = None,
 ):
-    """Route (via the booking's trip) and departure-date range filters."""
+    """Route (via the booking's trip), departure-date and booked-on-date
+    (created_at, Vietnam days) range filters."""
+    if created_from is not None:
+        stmt = stmt.where(Booking.created_at >= _vn_day_start_utc(created_from))
+    if created_to is not None:
+        stmt = stmt.where(
+            Booking.created_at < _vn_day_start_utc(created_to + timedelta(days=1))
+        )
     if route_id is not None:
         stmt = stmt.where(
             Booking.trip_id.in_(select(Trip.id).where(Trip.route_id == route_id))
@@ -60,11 +78,16 @@ async def list_bookings_admin(
     route_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    created_from: date | None = None,
+    created_to: date | None = None,
+    trash: bool = False,
 ) -> tuple[list[Booking], int]:
     page = max(1, page)
     page_size = min(max(1, page_size), 100)
-    stmt = select(Booking)
-    if upcoming:
+    stmt = select(Booking).where(
+        Booking.deleted_at.is_not(None) if trash else Booking.deleted_at.is_(None)
+    )
+    if upcoming and not trash:
         # Upcoming filter:
         # pending/confirmed bookings ordered by departure (date, then trip
         # start time). status/q filters are ignored in this mode, same as
@@ -76,10 +99,15 @@ async def list_bookings_admin(
             .order_by(Booking.booking_date.asc(), Trip.start_time.asc())
         )
     else:
-        if status_filter and status_filter in ALL_STATUSES:
+        if status_filter and status_filter in ALL_STATUSES and not trash:
             stmt = stmt.where(Booking.status == status_filter)
         stmt = _apply_trip_filters(
-            stmt, route_id=route_id, date_from=date_from, date_to=date_to
+            stmt,
+            route_id=route_id,
+            date_from=date_from,
+            date_to=date_to,
+            created_from=created_from,
+            created_to=created_to,
         )
         if q:
             like = f"%{q}%"
@@ -94,7 +122,9 @@ async def list_bookings_admin(
                 | (Booking.customer_phone.like(like))
                 | (Booking.trip_id.in_(route_trips))
             )
-        if date_from is not None or date_to is not None:
+        if trash:
+            stmt = stmt.order_by(Booking.deleted_at.desc(), Booking.id.desc())
+        elif date_from is not None or date_to is not None:
             # Filtering by departure date = working a trip manifest:
             # order by departure (date, then trip start time).
             stmt = stmt.join(Trip, Booking.trip_id == Trip.id).order_by(
@@ -167,16 +197,34 @@ async def count_bookings_by_status(
     route_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    created_from: date | None = None,
+    created_to: date | None = None,
 ) -> dict[str, int]:
-    stmt = _apply_trip_filters(
-        select(Booking.status, func.count()),
+    filters = dict(
         route_id=route_id,
         date_from=date_from,
         date_to=date_to,
+        created_from=created_from,
+        created_to=created_to,
+    )
+    stmt = _apply_trip_filters(
+        select(Booking.status, func.count()).where(Booking.deleted_at.is_(None)),
+        **filters,
     ).group_by(Booking.status)
     rows = (await db.execute(stmt)).all()
     counts = {status_val: 0 for status_val in ALL_STATUSES}
     for status_val, count in rows:
         counts[str(status_val)] = int(count)
     counts["all"] = sum(counts.values())
+    counts["trash"] = int(
+        await db.scalar(
+            _apply_trip_filters(
+                select(func.count()).select_from(Booking).where(
+                    Booking.deleted_at.is_not(None)
+                ),
+                **filters,
+            )
+        )
+        or 0
+    )
     return counts

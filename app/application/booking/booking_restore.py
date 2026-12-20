@@ -88,6 +88,8 @@ async def restore_booking(
         raise BookingError("Booking not found", status_code=404)
     if booking.status != "cancelled":
         raise BookingError("Chỉ khôi phục được vé đã hủy")
+    if getattr(booking, "deleted_at", None) is not None:
+        raise BookingError("Vé đang ở thùng rác — khôi phục từ thùng rác trước")
 
     now = _utcnow()
     start_time = await db.scalar(select(Trip.start_time).where(Trip.id == booking.trip_id))
