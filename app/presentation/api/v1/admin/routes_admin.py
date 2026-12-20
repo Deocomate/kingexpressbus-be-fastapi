@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
+from app.application.catalog import hotel_pickup
 from app.application.catalog import delete_guards as guards
 from app.application.catalog.admin_list import paginate, slugify
 from app.application.catalog.reorder import reorder_full_table, reorder_scoped
@@ -109,7 +110,9 @@ async def create_route(
         thumbnail_url=body.thumbnail_url,
         image_list_url=body.image_list_url,
         content=body.content,
-        available_hotel_pickup=body.available_hotel_pickup,
+        available_hotel_pickup=await hotel_pickup.allowed_for(
+            db, body.province_start_id, body.available_hotel_pickup
+        ),
         priority=body.priority if body.priority is not None else max_p + 1,
     )
     db.add(row)
@@ -151,9 +154,11 @@ async def update_route(
         "thumbnail_url",
         "image_list_url",
         "content",
-        "available_hotel_pickup",
     ):
         setattr(row, field, getattr(body, field))
+    row.available_hotel_pickup = await hotel_pickup.allowed_for(
+        db, body.province_start_id, body.available_hotel_pickup
+    )
     row.slug = slug
     if body.priority is not None:
         row.priority = body.priority

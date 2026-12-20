@@ -16,6 +16,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.catalog import hotel_pickup
 from app.application.booking import booking_notes as notes
 from app.application.booking.booking_shared import (
     COUNTED_STATUSES,
@@ -77,14 +78,21 @@ async def validate_stop_selections(
 ) -> None:
     row = (
         await db.execute(
-            select(Trip.route_id, Trip.is_active, Route.available_hotel_pickup)
+            select(
+                Trip.route_id,
+                Trip.is_active,
+                Route.available_hotel_pickup,
+                Route.province_start_id,
+            )
             .join(Route, Trip.route_id == Route.id)
             .where(Trip.id == trip_id)
         )
     ).one_or_none()
     if row is None or not row.is_active:
         raise BookingError("Trip not found or inactive")
-    if is_hotel_pickup and not bool(row.available_hotel_pickup):
+    if is_hotel_pickup and not await hotel_pickup.allowed_for(
+        db, row.province_start_id, bool(row.available_hotel_pickup)
+    ):
         raise BookingError("Hotel pickup is not available on this route")
 
     stop_ids = [dropoff_stop_id]

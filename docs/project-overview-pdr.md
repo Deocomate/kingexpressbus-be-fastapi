@@ -17,6 +17,7 @@ Hệ thống tuân thủ nghiêm ngặt nguyên lý **Clean Architecture**, phâ
 
 ### 2.2. Đặt vé & Xử lý Giao dịch (Booking & Transaction Engine)
 - **Giữ chỗ & Đặt vé (`Booking`)**: Tiếp nhận yêu cầu đặt vé từ khách hàng, kiểm tra trùng lặp vị trí ghế theo thời gian thực (Concurrency / Unique constraints).
+- **Đón tại khách sạn chỉ ở Hà Nội (quy tắc kinh doanh bắt buộc)**: `available_hotel_pickup` chỉ được bật cho tuyến có điểm đi là Hà Nội (province slug `ha-noi`). Admin lưu tuyến khác sẽ tự tắt, tạo vé cũng kiểm tra lại (`app/application/catalog/hotel_pickup.py`, migration 0012).
 - **Không lộ số ghế trống cho khách (quy tắc kinh doanh bắt buộc)**: khách chỉ được biết "còn chỗ / hết chỗ". Thông báo lỗi trả cho khách khi không đủ chỗ (`booking_creation.py`) không được chứa số ghế còn lại. `available_seats` trong API public chỉ để frontend biết còn/hết; frontend không được hiển thị con số này (xem `kingexpressbus-fe-nextjs/docs/project-overview-pdr.md`). Thông báo có số ghế chỉ dùng ở luồng admin (`booking_edit.py`, `booking_restore.py`, `booking_trash.py`).
 - **Phụ phí (`Surcharge`)**: Tự động tính toán phụ phí ngày lễ/Tết, phụ phí đón/trả tận nơi theo địa điểm.
 - **Xác thực Đơn hàng**: Sinh mã vé duy nhất (`booking_code`), lưu vết trạng thái (`UNPAID`, `PAID`, `CANCELLED`).

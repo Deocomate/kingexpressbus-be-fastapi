@@ -54,7 +54,11 @@ def _ensure_utf8mb4_default(connection) -> None:
         connection.exec_driver_sql(
             f"ALTER DATABASE `{db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
         )
-        connection.commit()
+    # Always end the autobegun transaction: otherwise alembic's
+    # begin_transaction() joins it and never commits, so data UPDATEs and the
+    # alembic_version stamp were silently rolled back (only DDL, which MySQL
+    # auto-commits, survived).
+    connection.commit()
 
 
 def run_migrations_offline() -> None:
