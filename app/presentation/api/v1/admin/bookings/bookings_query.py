@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, HTTPException, status
 
 from app.application.booking import booking_admin_query as booking_query
@@ -25,6 +27,9 @@ async def admin_list_bookings(
     status: str | None = None,
     q: str | None = None,
     upcoming: bool = False,
+    route_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> Paginated[AdminBookingOut]:
     """`upcoming=true` filters to
     next 10 pending/confirmed bookings ordered by departure (status/q/page ignored).
@@ -32,7 +37,15 @@ async def admin_list_bookings(
     if upcoming:
         page, page_size = 1, 10
     items, total = await booking_query.list_bookings_admin(
-        db, page=page, page_size=page_size, status_filter=status, q=q, upcoming=upcoming
+        db,
+        page=page,
+        page_size=page_size,
+        status_filter=status,
+        q=q,
+        upcoming=upcoming,
+        route_id=route_id,
+        date_from=date_from,
+        date_to=date_to,
     )
     await booking_query.attach_trip_details(db, items)
     payment_expiry.attach_payment_state(items, settings)
@@ -45,8 +58,16 @@ async def admin_list_bookings(
 
 
 @router.get("/counts", response_model=dict[str, int])
-async def admin_booking_counts(db: DbSession, _admin: AdminUser) -> dict[str, int]:
-    return await booking_query.count_bookings_by_status(db)
+async def admin_booking_counts(
+    db: DbSession,
+    _admin: AdminUser,
+    route_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> dict[str, int]:
+    return await booking_query.count_bookings_by_status(
+        db, route_id=route_id, date_from=date_from, date_to=date_to
+    )
 
 
 @router.get("/{booking_id}", response_model=AdminBookingOut)

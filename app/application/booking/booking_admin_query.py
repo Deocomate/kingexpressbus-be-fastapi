@@ -30,6 +30,25 @@ async def list_bookings_for_user(db: AsyncSession, user_id: int) -> list[Booking
     return list(result.scalars().all())
 
 
+def _apply_trip_filters(
+    stmt,
+    *,
+    route_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    """Route (via the booking's trip) and departure-date range filters."""
+    if route_id is not None:
+        stmt = stmt.where(
+            Booking.trip_id.in_(select(Trip.id).where(Trip.route_id == route_id))
+        )
+    if date_from is not None:
+        stmt = stmt.where(Booking.booking_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Booking.booking_date <= date_to)
+    return stmt
+
+
 async def list_bookings_admin(
     db: AsyncSession,
     *,
@@ -38,6 +57,9 @@ async def list_bookings_admin(
     status_filter: str | None = None,
     q: str | None = None,
     upcoming: bool = False,
+    route_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> tuple[list[Booking], int]:
     page = max(1, page)
     page_size = min(max(1, page_size), 100)
@@ -56,6 +78,9 @@ async def list_bookings_admin(
     else:
         if status_filter and status_filter in ALL_STATUSES:
             stmt = stmt.where(Booking.status == status_filter)
+        stmt = _apply_trip_filters(
+            stmt, route_id=route_id, date_from=date_from, date_to=date_to
+        )
         if q:
             like = f"%{q}%"
             route_trips = (
@@ -69,8 +94,15 @@ async def list_bookings_admin(
                 | (Booking.customer_phone.like(like))
                 | (Booking.trip_id.in_(route_trips))
             )
-        # Newest booking requests first (created_at), not departure date.
-        stmt = stmt.order_by(Booking.created_at.desc(), Booking.id.desc())
+        if date_from is not None or date_to is not None:
+            # Filtering by departure date = working a trip manifest:
+            # order by departure (date, then trip start time).
+            stmt = stmt.join(Trip, Booking.trip_id == Trip.id).order_by(
+                Booking.booking_date.asc(), Trip.start_time.asc(), Booking.id.asc()
+            )
+        else:
+            # Newest booking requests first (created_at), not departure date.
+            stmt = stmt.order_by(Booking.created_at.desc(), Booking.id.desc())
     total = int(
         await db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     )
@@ -129,8 +161,20 @@ async def attach_trip_details(db: AsyncSession, bookings: list[Booking]) -> None
         booking.dropoff_stop_name = stop_names.get(booking.dropoff_stop_id)
 
 
-async def count_bookings_by_status(db: AsyncSession) -> dict[str, int]:
-    rows = (await db.execute(select(Booking.status, func.count()).group_by(Booking.status))).all()
+async def count_bookings_by_status(
+    db: AsyncSession,
+    *,
+    route_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> dict[str, int]:
+    stmt = _apply_trip_filters(
+        select(Booking.status, func.count()),
+        route_id=route_id,
+        date_from=date_from,
+        date_to=date_to,
+    ).group_by(Booking.status)
+    rows = (await db.execute(stmt)).all()
     counts = {status_val: 0 for status_val in ALL_STATUSES}
     for status_val, count in rows:
         counts[str(status_val)] = int(count)
