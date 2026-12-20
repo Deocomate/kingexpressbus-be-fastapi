@@ -69,12 +69,13 @@ async def test_paid_defaults_to_full_amount_and_method() -> None:
 
 
 @pytest.mark.asyncio
-async def test_amount_above_total_rejected() -> None:
-    with pytest.raises(BookingError) as exc:
-        await booking_payment.update_booking_payment(
-            _db_with(_booking()), 7, payment_status="paid", paid_amount=600_000
-        )
-    assert exc.value.status_code == 422
+async def test_amount_above_total_allowed() -> None:
+    booking = _booking()
+    await booking_payment.update_booking_payment(
+        _db_with(booking), 7, payment_status="paid", paid_amount=600_000
+    )
+    assert booking.paid_amount == 600_000
+    assert booking.total_price == 500_000
 
 
 @pytest.mark.asyncio

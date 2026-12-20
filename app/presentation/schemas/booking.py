@@ -182,7 +182,8 @@ class BookingPaymentUpdateIn(BaseModel):
     """Admin records whether money was collected, how, and how much.
 
     ``paid_amount`` defaults to the booking total when marking paid; it may be
-    lower than the total (discount at the counter).
+    lower than the total (discount at the counter) or higher (customer
+    upgraded on the spot, e.g. one double cabin -> two single cabins).
     """
 
     payment_status: Literal["paid", "unpaid"]

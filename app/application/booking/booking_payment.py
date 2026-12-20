@@ -1,4 +1,4 @@
-"""Admin-recorded payment collection (cash at the office, discounts)."""
+"""Admin-recorded payment collection (cash at the office, discounts, extra charges)."""
 
 from __future__ import annotations
 
@@ -39,12 +39,9 @@ async def update_booking_payment(
     note = (payment_note or "").replace("<", "").replace(">", "").strip() or None
     now = _utcnow()
     if payment_status == "paid":
+        # May be below total_price (discount) or above it (customer upgraded
+        # on the spot, e.g. 1 double cabin -> 2 single cabins).
         amount = int(booking.total_price) if paid_amount is None else paid_amount
-        if amount > int(booking.total_price):
-            raise BookingError(
-                "Số tiền thực thu không được lớn hơn tổng tiền vé",
-                status_code=422,
-            )
         if booking.payment_status != "paid" or booking.paid_at is None:
             booking.paid_at = now
         booking.payment_status = "paid"
