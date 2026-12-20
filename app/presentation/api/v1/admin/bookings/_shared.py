@@ -5,7 +5,7 @@ from __future__ import annotations
 from app.core.config import Settings
 from app.infrastructure.mail import mail as mail_svc
 from app.infrastructure.persistence.session import AsyncSessionLocal
-from app.presentation.schemas.booking import BookingOut
+from app.presentation.schemas.booking import AdminBookingOut
 
 
 async def bg_mail(
@@ -24,5 +24,5 @@ async def bg_mail(
         )
 
 
-def booking_out(booking) -> BookingOut:
-    return BookingOut.model_validate(booking)
+def booking_out(booking) -> AdminBookingOut:
+    return AdminBookingOut.model_validate(booking)

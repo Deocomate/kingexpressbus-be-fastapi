@@ -33,7 +33,7 @@ async def dashboard_stats(db: DbSession, _: AdminUser) -> DashboardStatsOut:
     )
     revenue_today = int(
         await db.scalar(
-            select(func.coalesce(func.sum(Booking.total_price), 0)).where(
+            select(func.coalesce(func.sum(func.coalesce(Booking.paid_amount, Booking.total_price)), 0)).where(
                 Booking.booking_date == today,
                 Booking.status.in_(("confirmed", "completed")),
             )
@@ -42,7 +42,7 @@ async def dashboard_stats(db: DbSession, _: AdminUser) -> DashboardStatsOut:
     )
     total_revenue = int(
         await db.scalar(
-            select(func.coalesce(func.sum(Booking.total_price), 0)).where(
+            select(func.coalesce(func.sum(func.coalesce(Booking.paid_amount, Booking.total_price)), 0)).where(
                 Booking.status.in_(("confirmed", "completed"))
             )
         )
@@ -62,7 +62,7 @@ async def dashboard_stats(db: DbSession, _: AdminUser) -> DashboardStatsOut:
             text(
                 """
                 SELECT YEAR(booking_date) AS y, MONTH(booking_date) AS m,
-                       COALESCE(SUM(total_price), 0) AS total
+                       COALESCE(SUM(COALESCE(paid_amount, total_price)), 0) AS total
                 FROM bookings
                 WHERE status IN ('confirmed', 'completed')
                   AND booking_date >= :start

@@ -12,8 +12,8 @@ from app.presentation.api.v1.admin.bookings._shared import bg_mail, booking_out
 from app.presentation.api.v1.admin.deps import AdminUser, SameOrigin
 from app.presentation.schemas.booking import (
     BookingAdminUpdateIn,
+    AdminBookingOut,
     BookingCreateIn,
-    BookingOut,
 )
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
@@ -40,7 +40,7 @@ async def _validated_contact(
         ) from exc
 
 
-@router.post("", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=AdminBookingOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_booking(
     body: BookingCreateIn,
     background_tasks: BackgroundTasks,
@@ -48,7 +48,7 @@ async def admin_create_booking(
     settings: AppSettings,
     _admin: AdminUser,
     _origin: SameOrigin,
-) -> BookingOut:
+) -> AdminBookingOut:
     """Manual booking create for ops taking a booking by phone.
 
     Reuses the exact same server-authoritative pricing path as the public
@@ -94,7 +94,7 @@ async def admin_create_booking(
     return booking_out(booking)
 
 
-@router.put("/{booking_id}", response_model=BookingOut)
+@router.put("/{booking_id}", response_model=AdminBookingOut)
 async def admin_update_booking(
     booking_id: int,
     body: BookingAdminUpdateIn,
@@ -102,7 +102,7 @@ async def admin_update_booking(
     settings: AppSettings,
     _admin: AdminUser,
     _origin: SameOrigin,
-) -> BookingOut:
+) -> AdminBookingOut:
     customer_email, customer_phone = await _validated_contact(
         settings,
         email=body.customer_email,

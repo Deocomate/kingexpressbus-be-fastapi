@@ -10,12 +10,12 @@ from app.core.deps import AppSettings, DbSession
 from app.presentation.api.v1.admin.bookings._shared import booking_out
 from app.presentation.api.v1.admin.deps import AdminUser
 from app.presentation.schemas.admin_common import Paginated
-from app.presentation.schemas.booking import BookingOut
+from app.presentation.schemas.booking import AdminBookingOut
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
 
 
-@router.get("", response_model=Paginated[BookingOut])
+@router.get("", response_model=Paginated[AdminBookingOut])
 async def admin_list_bookings(
     db: DbSession,
     _admin: AdminUser,
@@ -25,7 +25,7 @@ async def admin_list_bookings(
     status: str | None = None,
     q: str | None = None,
     upcoming: bool = False,
-) -> Paginated[BookingOut]:
+) -> Paginated[AdminBookingOut]:
     """`upcoming=true` filters to
     next 10 pending/confirmed bookings ordered by departure (status/q/page ignored).
     """
@@ -49,13 +49,13 @@ async def admin_booking_counts(db: DbSession, _admin: AdminUser) -> dict[str, in
     return await booking_query.count_bookings_by_status(db)
 
 
-@router.get("/{booking_id}", response_model=BookingOut)
+@router.get("/{booking_id}", response_model=AdminBookingOut)
 async def admin_get_booking(
     booking_id: int,
     db: DbSession,
     _admin: AdminUser,
     settings: AppSettings,
-) -> BookingOut:
+) -> AdminBookingOut:
     booking = await booking_query.get_booking_by_id(db, booking_id)
     if booking is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")

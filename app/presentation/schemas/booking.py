@@ -73,6 +73,15 @@ class BookingOut(BaseModel):
     success_url: str | None = None
 
 
+class AdminBookingOut(BookingOut):
+    """Admin view — adds the cash-collection record (never shown to customers)."""
+
+    paid_amount: int | None = None
+    paid_via: str | None = None
+    paid_at: datetime | None = None
+    payment_note: str | None = None
+
+
 class BookingReceiptOut(BaseModel):
     """Unauthenticated by-code lookup — no customer PII."""
 
@@ -160,6 +169,22 @@ class BookingStatusUpdateIn(BaseModel):
     notes: str | None = None
 
 
+PaidVia = Literal["cash", "bank_transfer"]
+
+
+class BookingPaymentUpdateIn(BaseModel):
+    """Admin records whether money was collected, how, and how much.
+
+    ``paid_amount`` defaults to the booking total when marking paid; it may be
+    lower than the total (discount at the counter).
+    """
+
+    payment_status: Literal["paid", "unpaid"]
+    paid_amount: int | None = Field(default=None, ge=0)
+    paid_via: PaidVia | None = None
+    payment_note: str | None = Field(default=None, max_length=255)
+
+
 class BookingCancelIn(BaseModel):
     reason: str | None = None
 
@@ -167,4 +192,4 @@ class BookingCancelIn(BaseModel):
 class BookingActionOut(BaseModel):
     success: bool
     message: str
-    booking: BookingOut | None = None
+    booking: AdminBookingOut | None = None

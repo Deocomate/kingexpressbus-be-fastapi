@@ -209,7 +209,10 @@ async def handle_sepay_webhook(
     booking.payment_status = "paid"
     booking.payment_transaction_id = tx_id or None
     booking.payment_log = payload
-    booking.updated_at = _utcnow()
+    booking.paid_amount = total
+    booking.paid_via = "bank_transfer"
+    booking.paid_at = _utcnow()
+    booking.updated_at = booking.paid_at
     await db.flush()
     logger.info(
         "SePay webhook marked booking as paid.",

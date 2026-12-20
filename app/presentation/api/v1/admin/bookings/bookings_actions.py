@@ -5,7 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 from app.application.booking import booking_admin_query as booking_query
-from app.application.booking import booking_cancel, booking_status
+from app.application.booking import booking_cancel, booking_payment, booking_status
+from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import BookingError
 from app.core.deps import AppSettings, DbSession
 from app.presentation.api.v1.admin.bookings._shared import bg_mail, booking_out
@@ -13,6 +14,7 @@ from app.presentation.api.v1.admin.deps import AdminUser, SameOrigin
 from app.presentation.schemas.booking import (
     BookingActionOut,
     BookingCancelIn,
+    BookingPaymentUpdateIn,
     BookingStatusUpdateIn,
 )
 
@@ -155,4 +157,38 @@ async def admin_update_status(
         success=True,
         message="Status updated",
         booking=booking_out(result.booking),
+    )
+
+
+@router.patch("/{booking_id}/payment", response_model=BookingActionOut)
+async def admin_update_payment(
+    booking_id: int,
+    body: BookingPaymentUpdateIn,
+    db: DbSession,
+    settings: AppSettings,
+    _admin: AdminUser,
+    _origin: SameOrigin,
+) -> BookingActionOut:
+    """Record collection: paid/unpaid, actual amount (discounts), cash vs transfer."""
+    try:
+        booking = await booking_payment.update_booking_payment(
+            db,
+            booking_id,
+            payment_status=body.payment_status,
+            paid_amount=body.paid_amount,
+            paid_via=body.paid_via,
+            payment_note=body.payment_note,
+        )
+        await db.commit()
+        await db.refresh(booking)
+    except BookingError as exc:
+        await db.rollback()
+        raise HTTPException(exc.status_code, detail=exc.message) from exc
+
+    await booking_query.attach_trip_start_time(db, [booking])
+    payment_expiry.attach_payment_state([booking], settings)
+    return BookingActionOut(
+        success=True,
+        message="Payment updated",
+        booking=booking_out(booking),
     )

@@ -55,4 +55,10 @@ class Booking(Base, TimestampMixin):
         String(255), nullable=True
     )
     payment_log: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    # Actual money collected (may differ from total_price after a discount),
+    # how it was collected (cash at the office / bank transfer) and when.
+    paid_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    paid_via: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    payment_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
