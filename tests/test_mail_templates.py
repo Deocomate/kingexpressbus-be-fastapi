@@ -170,3 +170,17 @@ def test_autoescape_customer_fields() -> None:
 def test_unknown_kind_raises() -> None:
     with pytest.raises(ValueError, match="Unknown mail kind"):
         render_booking_mail("nope", _details())
+
+
+@pytest.mark.parametrize("kind", ["confirmation", "payment_request", "payment_reminder"])
+def test_qr_mails_say_vietnamese_banks_only(kind: str) -> None:
+    _, html = render_booking_mail(kind, _details())
+    assert "ngân hàng nội địa Việt Nam" in html
+    assert "Vietnamese bank accounts only" in html
+
+
+def test_cash_confirmation_has_no_qr_note() -> None:
+    _, html = render_booking_mail(
+        "confirmation", _details(payment_method="cash_on_pickup")
+    )
+    assert "ngân hàng nội địa" not in html

@@ -11,18 +11,9 @@
     {
         "id": 205,
         "route_id": 2,
-        "stop_id": 16,
+        "stop_id": 32,
         "stop_type": "dropoff",
         "priority": 1,
-        "created_at": "2026-03-19 04:26:26",
-        "updated_at": "2026-03-19 04:26:26"
-    },
-    {
-        "id": 206,
-        "route_id": 2,
-        "stop_id": 17,
-        "stop_type": "both",
-        "priority": 2,
         "created_at": "2026-03-19 04:26:26",
         "updated_at": "2026-03-19 04:26:26"
     },
@@ -317,7 +308,7 @@
     {
         "id": 242,
         "route_id": 57,
-        "stop_id": 30,
+        "stop_id": 32,
         "stop_type": "dropoff",
         "priority": 1,
         "created_at": "2026-03-19 05:30:37",
@@ -434,7 +425,7 @@
     {
         "id": 255,
         "route_id": 63,
-        "stop_id": 16,
+        "stop_id": 32,
         "stop_type": "dropoff",
         "priority": 1,
         "created_at": "2026-03-19 05:30:37",
@@ -893,7 +884,7 @@
     {
         "id": 306,
         "route_id": 83,
-        "stop_id": 30,
+        "stop_id": 32,
         "stop_type": "dropoff",
         "priority": 3,
         "created_at": "2026-03-19 05:30:37",
@@ -1037,7 +1028,7 @@
     {
         "id": 322,
         "route_id": 89,
-        "stop_id": 30,
+        "stop_id": 32,
         "stop_type": "dropoff",
         "priority": 1,
         "created_at": "2026-03-19 05:30:37",
@@ -1148,6 +1139,24 @@
         "stop_id": 25,
         "stop_type": "pickup",
         "priority": 3,
+        "created_at": "2026-03-19 04:26:26",
+        "updated_at": "2026-03-19 04:26:26"
+    },
+    {
+        "id": 335,
+        "route_id": 94,
+        "stop_id": 32,
+        "stop_type": "dropoff",
+        "priority": 1,
+        "created_at": "2026-03-19 04:26:26",
+        "updated_at": "2026-03-19 04:26:26"
+    },
+    {
+        "id": 336,
+        "route_id": 96,
+        "stop_id": 32,
+        "stop_type": "dropoff",
+        "priority": 1,
         "created_at": "2026-03-19 04:26:26",
         "updated_at": "2026-03-19 04:26:26"
     }

@@ -13,5 +13,8 @@
   Quý khách chưa cần thanh toán lúc này. Hướng dẫn thanh toán sẽ có trong email xác nhận.
   <br><span style="color:#6B7280;font-size:13px">No payment is needed yet. Payment instructions come with the confirmation email.</span>
 {% endcall %}
+{% if payment_method == 'online_banking' %}
+{% include "partials/qr_domestic_note.html" %}
+{% endif %}
 {% include "partials/booking_details_table.html" %}
 {% endblock %}

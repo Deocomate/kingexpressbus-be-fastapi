@@ -35,8 +35,8 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Sapa - Hà Nội</strong></p><p>Lịch chạy: 11:00:00 - 17:00:00, 14:00:00 - 20:00:00, 16:00:00 - 22:00:00, 22:00:00 - 04:00:00</p><p>Điểm đón: 458 Điện Biên Phủ</p><p>Điểm trả: 210 Trần Quang Khải</p><p>Giá: Giường nằm 250.000 VND, Cabin đơn 380.000 VND, Cabin đôi 570.000 VND</p>",
-        "available_hotel_pickup": 1,
+        "content": "<p><strong>Sapa - Hà Nội</strong></p><p>Lịch chạy: 11:00:00 - 17:00:00, 14:00:00 - 20:00:00, 16:00:00 - 22:00:00, 22:00:00 - 04:00:00</p><p>Điểm đón: 458 Điện Biên Phủ</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá: Giường nằm 250.000 VND, Cabin đơn 380.000 VND, Cabin đôi 570.000 VND</p>",
+        "available_hotel_pickup": 0,
         "priority": 990,
         "created_at": "2025-10-02 23:27:41",
         "updated_at": "2026-04-07 02:42:10"
@@ -266,7 +266,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Cát Bà - Hà Nội</strong></p><p>Khung giờ: 08:15:00 - 11:45:00, 12:00:00 - 15:30:00, 15:15:00 - 18:45:00, 16:15:00 - 19:45:00</p><p>Điểm đón: 217 Mot Thang Tu</p><p>Điểm trả: 19 Hang Thiec</p><p>Giá vé tham khảo: 370.000 VND</p>",
+        "content": "<p><strong>Cát Bà - Hà Nội</strong></p><p>Khung giờ: 08:15:00 - 11:45:00, 12:00:00 - 15:30:00, 15:15:00 - 18:45:00, 16:15:00 - 19:45:00</p><p>Điểm đón: 217 Mot Thang Tu</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 370.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 730,
         "created_at": "2026-03-19 05:30:37",
@@ -287,7 +287,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Đà Nẵng - Hà Nội</strong></p><p>Khung giờ: 14:15:00 - 06:45:00</p><p>Điểm đón: 3 Thang 2 street; 3 Thang 2 street; 3 Thang 2 street</p><p>Điểm trả: 208 Tran Quang Khai; 208 Tran Quang Khai; 208 Tran Quang Khai</p><p>Giá vé tham khảo: 500.000 - 1.070.000 VND</p>",
+        "content": "<p><strong>Đà Nẵng - Hà Nội</strong></p><p>Khung giờ: 14:15:00 - 06:45:00</p><p>Điểm đón: 3 Thang 2 street; 3 Thang 2 street; 3 Thang 2 street</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 500.000 - 1.070.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 920,
         "created_at": "2026-03-19 05:30:37",
@@ -392,7 +392,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Hà Giang - Hà Nội</strong></p><p>Khung giờ: 06:30:00 - 12:30:00, 08:30:00 - 14:30:00, 11:00:00 - 17:00:00, 17:45:00 - 23:45:00, 20:30:00 - 02:30:00</p><p>Điểm đón: 100 Tran Phu Ha Giang; 100 Tran Phu Ha Giang; 100 Tran Phu Ha Giang</p><p>Điểm trả: 210 Tran Quang Khai; 210 Tran Quang Khai; 210 Tran Quang Khai</p><p>Giá vé tham khảo: 370.000 - 500.000 VND</p>",
+        "content": "<p><strong>Hà Giang - Hà Nội</strong></p><p>Khung giờ: 06:30:00 - 12:30:00, 08:30:00 - 14:30:00, 11:00:00 - 17:00:00, 17:45:00 - 23:45:00, 20:30:00 - 02:30:00</p><p>Điểm đón: 100 Tran Phu Ha Giang; 100 Tran Phu Ha Giang; 100 Tran Phu Ha Giang</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 370.000 - 500.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 720,
         "created_at": "2026-03-19 05:30:37",
@@ -602,7 +602,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Hội An - Hà Nội</strong></p><p>Khung giờ: 13:30:00 - 06:30:00</p><p>Điểm đón: 105 Ton Duc Thang; 105 Ton Duc Thang; 105 Ton Duc Thang</p><p>Điểm trả: 208 Tran Quang Khai; 208 Tran Quang Khai; 208 Tran Quang Khai</p><p>Giá vé tham khảo: 500.000 - 1.070.000 VND</p>",
+        "content": "<p><strong>Hội An - Hà Nội</strong></p><p>Khung giờ: 13:30:00 - 06:30:00</p><p>Điểm đón: 105 Ton Duc Thang; 105 Ton Duc Thang; 105 Ton Duc Thang</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 500.000 - 1.070.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 910,
         "created_at": "2026-03-19 05:30:37",
@@ -707,7 +707,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Huế - Hà Nội</strong></p><p>Khung giờ: 16:45:00 - 05:15:00</p><p>Điểm đón: 7 Doi Cung Hue; 7 Doi Cung Hue; 7 Doi Cung Hue</p><p>Điểm trả: 208 Tran Quang Khai; 208 Tran Quang Khai; 208 Tran Quang Khai</p><p>Giá vé tham khảo: 430.000 - 770.000 VND</p>",
+        "content": "<p><strong>Huế - Hà Nội</strong></p><p>Khung giờ: 16:45:00 - 05:15:00</p><p>Điểm đón: 7 Doi Cung Hue; 7 Doi Cung Hue; 7 Doi Cung Hue</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 430.000 - 770.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 930,
         "created_at": "2026-03-19 05:30:37",
@@ -812,7 +812,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Ninh Bình - Hà Nội</strong></p><p>Khung giờ: 06:30:00 - 08:30:00, 06:40:00 - 08:40:00, 07:30:00 - 09:30:00, 07:40:00 - 09:40:00, 08:30:00 - 10:30:00, 08:39:00 - 10:39:00, 09:30:00 - 11:30:00, 09:40:00 - 11:40:00</p><p>Điểm đón: Mr Khanh Travel Agency Ninh Binh; Tam Coc Boat Station; Trang An Boat Station</p><p>Điểm trả: 19 Hang Thiec; 19 Hang Thiec; 19 Hang Thiec</p><p>Giá vé tham khảo: 330.000 VND</p>",
+        "content": "<p><strong>Ninh Bình - Hà Nội</strong></p><p>Khung giờ: 06:30:00 - 08:30:00, 06:40:00 - 08:40:00, 07:30:00 - 09:30:00, 07:40:00 - 09:40:00, 08:30:00 - 10:30:00, 08:39:00 - 10:39:00, 09:30:00 - 11:30:00, 09:40:00 - 11:40:00</p><p>Điểm đón: Mr Khanh Travel Agency Ninh Binh; Tam Coc Boat Station; Trang An Boat Station</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 330.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 940,
         "created_at": "2026-03-19 05:30:37",
@@ -896,7 +896,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Phong Nha - Hà Nội</strong></p><p>Khung giờ: 20:00:00 - 05:30:00, 21:30:00 - 07:00:00</p><p>Điểm đón: Central Backpackers Hostel Phong Nha; Central Backpackers Hostel Phong Nha; Central Backpackers Hostel Phong Nha</p><p>Điểm trả: 208 Tran Quang Khai; 208 Tran Quang Khai; 208 Tran Quang Khai</p><p>Giá vé tham khảo: 300.000 - 700.000 VND</p>",
+        "content": "<p><strong>Phong Nha - Hà Nội</strong></p><p>Khung giờ: 20:00:00 - 05:30:00, 21:30:00 - 07:00:00</p><p>Điểm đón: Central Backpackers Hostel Phong Nha; Central Backpackers Hostel Phong Nha; Central Backpackers Hostel Phong Nha</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 300.000 - 700.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 740,
         "created_at": "2026-03-19 05:30:37",
@@ -938,7 +938,7 @@
         "image_list_url": [
             "/assets/client/images/city_imgs/ha-noi.jpg"
         ],
-        "content": "<p><strong>Tuần Châu - Hà Nội</strong></p><p>Khung giờ: 11:30:00 - 14:00:00, 11:45:00 - 14:15:00</p><p>Điểm đón: Tuan Chau Harbor; Tuan Chau Harbor</p><p>Điểm trả: 19 Hang Thiec; 19 Hang Thiec</p><p>Giá vé tham khảo: 280.000 - 330.000 VND</p>",
+        "content": "<p><strong>Tuần Châu - Hà Nội</strong></p><p>Khung giờ: 11:30:00 - 14:00:00, 11:45:00 - 14:15:00</p><p>Điểm đón: Tuan Chau Harbor; Tuan Chau Harbor</p><p>Điểm trả: 208 Trần Quang Khải</p><p>Giá vé tham khảo: 280.000 - 330.000 VND</p>",
         "available_hotel_pickup": 0,
         "priority": 710,
         "created_at": "2026-03-19 05:30:37",

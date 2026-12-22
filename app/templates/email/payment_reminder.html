@@ -16,6 +16,7 @@
   Sau thời điểm này, chỗ sẽ được mở lại cho khách khác.
   <br><span style="color:#6B7280;font-size:13px">After that the seat is released to other passengers.</span>
 {% endcall %}
+{% include "partials/qr_domestic_note.html" %}
 {% if payment_url %}
 {{ ui.button(payment_url, "Thanh toán " ~ total_price_display, "Pay now") }}
 {% endif %}

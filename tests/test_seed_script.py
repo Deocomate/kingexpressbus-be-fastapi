@@ -160,3 +160,22 @@ class TestRoutePrioritySeedData:
         ]
         assert ordered[-2]["url"] == "/tuyen-duong/sapa-ninh-binh"
         assert ordered[-1]["url"] == "/tuyen-duong/ninh-binh-sapa"
+
+
+def test_routes_to_hanoi_drop_off_only_at_208_tran_quang_khai():
+    def load(name):
+        return json.loads((SEED_DATA_DIR / name).read_text(encoding="utf-8"))
+
+    hanoi_id = next(p["id"] for p in load("provinces.json") if p["slug"] == "ha-noi")
+    stop_names = {s["id"]: s["name"] for s in load("stops.json")}
+    route_stops = load("route_stops.json")
+    to_hanoi = [r for r in load("routes.json") if r["province_end_id"] == hanoi_id]
+    assert to_hanoi
+    for route in to_hanoi:
+        dropoffs = [
+            stop_names[rs["stop_id"]]
+            for rs in route_stops
+            if rs["route_id"] == route["id"] and rs["stop_type"] != "pickup"
+        ]
+        assert dropoffs == ["208 Trần Quang Khải"], route["slug"]
+        assert not route["available_hotel_pickup"], route["slug"]
