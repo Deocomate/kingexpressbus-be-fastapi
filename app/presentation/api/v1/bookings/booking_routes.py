@@ -31,7 +31,9 @@ from app.infrastructure.persistence.models import User
 from app.infrastructure.storage import signed_urls
 from app.presentation.api.v1.bookings._shared import (
     bg_mail,
+    block_code_guessing,
     booking_out,
+    count_unknown_code,
     issue_success_url,
     success_path_template,
 )
@@ -137,10 +139,15 @@ async def list_my_bookings(
 
 
 @router.get("/bookings/by-code/{code}", response_model=BookingReceiptOut)
-async def get_booking_receipt_by_code(code: str, db: DbSession) -> BookingReceiptOut:
+async def get_booking_receipt_by_code(
+    code: str, request: Request, db: DbSession
+) -> BookingReceiptOut:
     """Public receipt — no customer PII (use signed GET /bookings/{id} for full detail)."""
+    rate_limiter.hit(f"receipt:ip:{client_ip(request)}", limit=60)
+    block_code_guessing(request)
     booking = await booking_query.get_booking_by_code(db, code)
     if booking is None:
+        count_unknown_code(request)
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
     return BookingReceiptOut.model_validate(booking)
 

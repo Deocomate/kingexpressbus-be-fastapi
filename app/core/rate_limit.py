@@ -52,6 +52,15 @@ class RateLimiter:
             )
         q.append(now)
 
+    def check(self, key: str, limit: int, window_seconds: float = 60.0) -> None:
+        """Raise 429 if ``key`` already used up its limit, without counting a hit."""
+        cutoff = time.monotonic() - window_seconds
+        if sum(t >= cutoff for t in self._hits.get(key, ())) >= limit:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many attempts. Try again later.",
+            )
+
     def reset(self, key: str) -> None:
         self._hits.pop(key, None)
 

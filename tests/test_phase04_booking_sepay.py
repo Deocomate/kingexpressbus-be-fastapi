@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from app.application.booking import booking_creation
 from app.application.booking import booking_notes as notes
 from app.application.booking.pricing import _reason_label
 from app.core.config import Settings
@@ -115,6 +118,46 @@ def test_extract_booking_codes_tolerates_bank_formatting() -> None:
     payload = {"content": "MBVCB.123.keb-abcdefgh-12345678.CT tu 0123"}
     assert sepay_svc.extract_booking_codes(payload, "KEB") == ["ABCDEFGH12345678"]
     assert sepay_svc.extract_booking_codes({"content": "chuyen tien"}, "KEB") == []
+
+
+def test_extract_booking_codes_accepts_short_web_codes() -> None:
+    for memo in (
+        "KEBWEB01234567",
+        "SEVQR KEBWEB01234567 chuyen tien",
+        "MBVCB.123.keb-web-01234567.CT tu 0123456789",
+    ):
+        assert sepay_svc.extract_booking_codes({"content": memo}, "KEB") == ["WEB01234567"]
+
+
+@pytest.mark.asyncio
+async def test_generated_code_is_short_and_matched_by_sepay() -> None:
+    db = AsyncMock()
+    db.scalar = AsyncMock(return_value=0)
+    code = await booking_creation._generate_booking_code(db)
+    assert re.fullmatch(r"WEB[0-9]{8}", code)
+    memo = sepay_svc.transfer_content(code, SEPAY)
+    assert sepay_svc.extract_booking_codes({"content": memo}, "KEB") == [code]
+
+
+@pytest.mark.asyncio
+async def test_guessing_booking_codes_is_blocked(monkeypatch) -> None:
+    from app.core.rate_limit import rate_limiter
+    from app.presentation.api.v1.bookings import payment_routes
+
+    rate_limiter._hits.clear()
+    lookup = AsyncMock(return_value=None)
+    monkeypatch.setattr(payment_routes.booking_query, "get_booking_by_code", lookup)
+    request = SimpleNamespace(headers={}, client=SimpleNamespace(host="203.0.113.9"))
+    try:
+        for _ in range(20):
+            out = await payment_routes.payment_status("WEB00000000", request, None, SEPAY)
+            assert out.found is False
+        with pytest.raises(HTTPException) as exc:
+            await payment_routes.payment_status("WEB00000001", request, None, SEPAY)
+        assert exc.value.status_code == 429
+        assert lookup.await_count == 20
+    finally:
+        rate_limiter._hits.clear()
 
 
 # --- Signed success URLs ---

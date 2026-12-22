@@ -25,7 +25,9 @@ from app.infrastructure.persistence.models import Booking
 
 logger = logging.getLogger(__name__)
 
-BOOKING_CODE_LENGTH = 16
+# Current codes (WEB + 8 digits) first, then the 16-character codes of older
+# bookings that may still be waiting for a transfer.
+BOOKING_CODE_PATTERN = r"WEB[0-9]{8}|[A-Z0-9]{16}"
 # VietinBank personal/household accounts only reach SePay when the memo
 # contains "SEVQR" (SePay QR docs).
 _SEVQR_BANKS = {"vietinbank", "icb", "ctg", "970415"}
@@ -87,12 +89,12 @@ def verify_webhook_auth(authorization: str | None, settings: Settings) -> bool:
 
 
 def extract_booking_codes(payload: dict[str, Any], prefix: str) -> list[str]:
-    """Find ``{prefix}{16 chars}`` in the SePay code / memo / bank description.
+    """Find ``{prefix}{booking code}`` in the SePay code / memo / bank description.
 
     Banks may change case or strip separators, so compare on upper-case
     alphanumerics only.
     """
-    pattern = re.compile(re.escape(prefix.upper()) + rf"([A-Z0-9]{{{BOOKING_CODE_LENGTH}}})")
+    pattern = re.compile(re.escape(prefix.upper()) + rf"({BOOKING_CODE_PATTERN})")
     found: list[str] = []
     for field in ("code", "content", "description"):
         value = payload.get(field)

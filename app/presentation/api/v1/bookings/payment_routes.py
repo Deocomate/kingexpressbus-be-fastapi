@@ -17,6 +17,8 @@ from app.infrastructure.persistence.session import AsyncSessionLocal
 from app.infrastructure.storage import signed_urls
 from app.presentation.api.v1.bookings._shared import (
     bg_mail,
+    block_code_guessing,
+    count_unknown_code,
     issue_success_url,
     success_path_template,
 )
@@ -35,8 +37,10 @@ async def payment_status(
     code: str, request: Request, db: DbSession, settings: AppSettings
 ) -> PaymentStatusOut:
     rate_limiter.hit(f"payment:ip:{client_ip(request)}", limit=60)
+    block_code_guessing(request)
     booking = await _booking_with_deadline_applied(db, code, settings)
     if booking is None:
+        count_unknown_code(request)
         return PaymentStatusOut(found=False)
     return PaymentStatusOut(
         found=True,
@@ -87,8 +91,10 @@ async def sepay_checkout(
     settings: AppSettings,
 ) -> SepayCheckoutOut | JSONResponse:
     rate_limiter.hit(f"payment:ip:{client_ip(request)}", limit=60)
+    block_code_guessing(request)
     booking = await _booking_with_deadline_applied(db, code, settings)
     if booking is None:
+        count_unknown_code(request)
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
     if booking.status == "cancelled":
         if payment_expiry.is_payment_expired(booking):
@@ -121,6 +127,7 @@ async def sepay_return(
     a concurrent IPN commit.
     """
     rate_limiter.hit(f"payment:ip:{client_ip(request)}", limit=60)
+    block_code_guessing(request)
 
     booking = None
     payment_status_val = "unpaid"
@@ -131,6 +138,7 @@ async def sepay_return(
         async with AsyncSessionLocal() as session:
             booking = await booking_query.get_booking_by_code(session, code)
             if booking is None:
+                count_unknown_code(request)
                 raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
             booking_id = int(booking.id)
             booking_code = booking.booking_code

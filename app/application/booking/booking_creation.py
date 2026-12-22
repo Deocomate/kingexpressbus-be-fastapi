@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import secrets
-import string
 from datetime import date
 
 from sqlalchemy import func, select
@@ -39,6 +38,11 @@ from app.infrastructure.persistence.models import (
 
 logger = logging.getLogger(__name__)
 
+# "WEB" tells website tickets apart from the ones issued by other software.
+# The SePay webhook matches this shape: keep BOOKING_CODE_PATTERN in sync.
+BOOKING_CODE_PREFIX = "WEB"
+BOOKING_CODE_DIGITS = 8
+
 
 async def _ensure_online_payment_enabled(db: AsyncSession) -> None:
     """Reject online_banking when SePay is not configured or the default web
@@ -57,9 +61,9 @@ async def _ensure_online_payment_enabled(db: AsyncSession) -> None:
 
 
 async def _generate_booking_code(db: AsyncSession) -> str:
-    alphabet = string.ascii_uppercase + string.digits
     for _ in range(5):
-        code = "".join(secrets.choice(alphabet) for _ in range(16))
+        number = secrets.randbelow(10**BOOKING_CODE_DIGITS)
+        code = f"{BOOKING_CODE_PREFIX}{number:0{BOOKING_CODE_DIGITS}d}"
         exists = await db.scalar(
             select(func.count()).select_from(Booking).where(Booking.booking_code == code)
         )

@@ -2,11 +2,38 @@
 
 from __future__ import annotations
 
+from fastapi import Request
+
 from app.core.config import Settings
+from app.core.rate_limit import client_ip, rate_limiter
 from app.infrastructure.mail import mail as mail_svc
 from app.infrastructure.persistence.session import AsyncSessionLocal
 from app.infrastructure.storage import signed_urls
 from app.presentation.schemas.booking import BookingOut
+
+
+# Booking codes are short, so an IP that keeps asking for unknown ones is
+# guessing. Real customers follow a link and never miss.
+UNKNOWN_CODE_LIMIT = 20
+UNKNOWN_CODE_WINDOW_SECONDS = 3600
+
+
+def block_code_guessing(request: Request) -> None:
+    """Call before looking a booking up by code."""
+    rate_limiter.check(
+        f"booking-code-miss:ip:{client_ip(request)}",
+        UNKNOWN_CODE_LIMIT,
+        UNKNOWN_CODE_WINDOW_SECONDS,
+    )
+
+
+def count_unknown_code(request: Request) -> None:
+    """Call when the looked-up code does not exist."""
+    rate_limiter.hit(
+        f"booking-code-miss:ip:{client_ip(request)}",
+        UNKNOWN_CODE_LIMIT,
+        UNKNOWN_CODE_WINDOW_SECONDS,
+    )
 
 
 def issue_success_url(settings: Settings, booking_id: int) -> str:
