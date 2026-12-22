@@ -1,10 +1,15 @@
 """FastAPI application factory."""
 
+import time
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.presentation.api.v1 import api_router
+
+
+STARTED_AT = int(time.time())
 
 
 def create_app() -> FastAPI:
@@ -27,8 +32,9 @@ def create_app() -> FastAPI:
     )
 
     @app.get("/health", tags=["system"])
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    async def health() -> dict[str, str | int]:
+        # `started_at` lets deploy.py see that a new container is serving.
+        return {"status": "ok", "started_at": STARTED_AT}
 
     app.include_router(api_router)
     return app
