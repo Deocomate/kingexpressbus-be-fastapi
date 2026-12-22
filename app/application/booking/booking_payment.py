@@ -13,6 +13,17 @@ def _default_paid_via(booking: Booking) -> str:
     return "bank_transfer" if booking.payment_method == "online_banking" else "cash"
 
 
+def paid_mail_blocker(booking: Booking) -> str | None:
+    """Why the "payment received, seat reserved" email can't go out; None if it can."""
+    if booking.payment_status != "paid":
+        return "Vé chưa được ghi nhận đã thu tiền."
+    if booking.status != "confirmed":
+        return "Chỉ gửi được khi vé ở trạng thái Đã xác nhận."
+    if not booking.customer_email:
+        return "Khách không có email."
+    return None
+
+
 async def update_booking_payment(
     db: AsyncSession,
     booking_id: int,

@@ -151,8 +151,18 @@ async def prepare_mail_details(
         "total_price_display": format_vnd(booking.total_price),
         "status": booking.status,
         "payment_method": booking.payment_method,
-        "payment_method_label": payment_method_label(booking.payment_method),
+        "payment_method_label": payment_method_label(
+            booking.paid_via or booking.payment_method
+        ),
         "payment_status": booking.payment_status,
+        # Only when it differs from the total (discount, extra charge).
+        "paid_amount_display": (
+            format_vnd(booking.paid_amount)
+            if booking.payment_status == "paid"
+            and booking.paid_amount is not None
+            and booking.paid_amount != booking.total_price
+            else ""
+        ),
         "route_name": row.route_name,
         "start_time": str(row.start_time)[:5] if row.start_time else "",
         "bus_name": row.bus_name,

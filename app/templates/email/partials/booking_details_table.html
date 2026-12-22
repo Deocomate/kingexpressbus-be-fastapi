@@ -9,5 +9,6 @@
   {% call ui.row("Email", "Email") %}{% if customer_email %}<a href="mailto:{{ customer_email }}" style="color:#111827;text-decoration:none">{{ customer_email }}</a>{% else %}—{% endif %}{% endcall %}
   {% call ui.row("Số lượng", "Quantity") %}{{ quantity_label }}{% endcall %}
   {% call ui.row("Thanh toán", "Payment") %}{{ payment_method_label }}{% endcall %}
+  {% if paid_amount_display %}{% call ui.row("Số tiền đã thu", "Amount paid", True) %}{{ paid_amount_display }}{% endcall %}{% endif %}
   {{ ui.total_row(total_price_display, "Đã thanh toán / Paid" if payment_status == 'paid' else None) }}
 {{ ui.details_close() }}

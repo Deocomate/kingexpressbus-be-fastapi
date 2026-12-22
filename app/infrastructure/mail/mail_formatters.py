@@ -9,6 +9,9 @@ from urllib.parse import urljoin
 _PAYMENT_LABELS = {
     "online_banking": "Chuyển khoản ngân hàng / Bank transfer",
     "cash_on_pickup": "Thanh toán tại nhà xe / Pay at bus office",
+    # paid_via: how the money was actually collected.
+    "bank_transfer": "Chuyển khoản ngân hàng / Bank transfer",
+    "cash": "Tiền mặt / Cash",
 }
 
 

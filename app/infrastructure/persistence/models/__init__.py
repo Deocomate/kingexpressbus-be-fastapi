@@ -10,6 +10,7 @@ from app.infrastructure.persistence.models.location import (
     Stop,
 )
 from app.infrastructure.persistence.models.mail_queue import FailedMailJob, MailJob
+from app.infrastructure.persistence.models.message_template import MessageTemplate
 from app.infrastructure.persistence.models.ops import Route, RouteStop, Trip, TripBlock
 from app.infrastructure.persistence.models.surcharge import (
     HolidaySurcharge,
@@ -38,6 +39,7 @@ __all__ = [
     "HotelRoom",
     "MailJob",
     "Menu",
+    "MessageTemplate",
     "PasswordResetToken",
     "Province",
     "Route",

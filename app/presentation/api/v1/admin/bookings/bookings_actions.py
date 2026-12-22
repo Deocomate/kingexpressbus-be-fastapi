@@ -16,8 +16,10 @@ from app.application.booking import (
 from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import BookingError
 from app.core.deps import AppSettings, DbSession
+from app.infrastructure.mail import mail as mail_svc
 from app.presentation.api.v1.admin.bookings._shared import bg_mail, booking_out
 from app.presentation.api.v1.admin.deps import AdminUser, SameOrigin
+from app.presentation.schemas.admin_common import MessageOut
 from app.presentation.schemas.booking import (
     BookingActionOut,
     BookingCancelIn,
@@ -205,6 +207,31 @@ async def admin_update_payment(
         message="Payment updated",
         booking=booking_out(booking),
     )
+
+
+@router.post("/{booking_id}/payment-email", response_model=MessageOut)
+async def admin_send_payment_email(
+    booking_id: int,
+    db: DbSession,
+    settings: AppSettings,
+    _admin: AdminUser,
+    _origin: SameOrigin,
+) -> MessageOut:
+    """Email the customer that their payment was received (admin opts in)."""
+    booking = await booking_query.get_booking_by_id(db, booking_id)
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Không tìm thấy vé.")
+    blocker = booking_payment.paid_mail_blocker(booking)
+    if blocker:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=blocker)
+    queued = await mail_svc.queue_booking_mail(
+        db, booking_id=booking_id, kind="payment_success", settings=settings
+    )
+    if not queued:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, detail="Không gửi được email. Vui lòng thử lại."
+        )
+    return MessageOut(message="Payment email queued")
 
 
 @router.patch("/{booking_id}/staff-note", response_model=BookingActionOut)

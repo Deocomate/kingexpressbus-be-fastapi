@@ -63,6 +63,7 @@ app/
 | `location.py` | `provinces`, `pickup_dropoff_points` | Danh mục tỉnh thành và các điểm đón/trả khách cố định. |
 | `ops.py` | `routes`, `trips`, `trip_stops` | Tuyến đường di chuyển, lịch trình chuyến xe chạy theo ngày/giờ và các điểm dừng giữa chặng. |
 | `surcharge.py` | `surcharges`, `trip_surcharges` | Phụ phí đón trả, phụ phí lễ tết áp dụng theo tuyến/chuyến. |
+| `message_template.py` | `message_templates` | Mẫu tin nhắn soạn sẵn để admin copy gửi khách. |
 | `hotel.py` | `hotels`, `hotel_room_types`, `hotel_bookings` | Danh mục khách sạn, loại phòng và đơn đặt phòng. |
 | `tour.py` | `tours`, `tour_bookings` | Danh mục tour du lịch và đơn đặt tour. |
 | `website.py` | `website_settings`, `cms_pages` | Cấu hình thông tin nhà xe, bài viết chính sách, trang CMS động. |
