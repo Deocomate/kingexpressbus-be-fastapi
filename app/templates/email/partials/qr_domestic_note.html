@@ -1,7 +1,72 @@
-{# VietQR / local transfer only works from Vietnamese bank accounts. #}
-{% call ui.callout("info", "Chỉ thanh toán được bằng ngân hàng nội địa Việt Nam", "Vietnamese bank accounts only") %}
-  Mã QR chuyển khoản chỉ dùng được với ứng dụng ngân hàng nội địa Việt Nam. Nếu Quý khách dùng ngân hàng nước ngoài,
-  vui lòng nhờ người có tài khoản ngân hàng Việt Nam (ví dụ lễ tân khách sạn) chuyển khoản giúp.
-  <br><span style="color:#6B7280;font-size:13px">The transfer QR code only works with Vietnamese banking apps. If you use a foreign bank,
-  please ask someone with a Vietnamese bank account (for example, your hotel receptionist) to pay for you.</span>
+{# Ways to pay our VietQR (NAPAS) bank-transfer code, mainly for foreign guests.
+   Keep in sync with the web page: src/components/client/booking/foreign-payment-options.jsx
+   - Only list apps whose own site says they pay ordinary VietQR bank codes.
+     Alipay / WeChat Pay / GLN are for VIETQRGlobal merchant codes, not ours.
+   - These apps may drop the transfer memo we match bookings on, hence the
+     "send us the receipt" step: unmatched bookings are auto-cancelled. #}
+{% set EN = "color:#6B7280;font-size:13px" %}
+{% set MORETA_URL = "https://moretapay.com/supported-countries/vietnam" %}
+{% set PAYMOJI_URL = "https://www.paymoji.app" %}
+{% set wa_digits = (web_whatsapp or "") | replace("+", "") | replace(" ", "") | replace(".", "") | replace("-", "") %}
+{% macro contacts() -%}
+{% set links = [] %}
+{% if wa_digits %}{% set _ = links.append(("https://wa.me/" ~ wa_digits, "WhatsApp")) %}{% endif %}
+{% if zalo_url %}{% set _ = links.append((zalo_url, "Zalo")) %}{% endif %}
+{% if web_phone %}{% set _ = links.append(("tel:" ~ web_phone, web_phone)) %}{% endif %}
+{% for url, label in links %}{% if not loop.first %}{{ " or " if loop.last else ", " }}{% endif %}<a href="{{ url }}" style="{{ ui.LINK }}">{{ label }}</a>{% endfor %}
+{%- endmacro %}
+{% macro option(number, title, title_vi) -%}
+<tr>
+  <td width="24" valign="top" style="padding:8px 0;font-weight:bold;color:#92400E">{{ number }}.</td>
+  <td valign="top" style="padding:8px 0;font-size:14px;line-height:1.6;color:#1F2937">
+    <strong>{{ title }}</strong> <span style="{{ EN }}">/ {{ title_vi }}</span><br>
+    {{ caller() }}
+  </td>
+</tr>
+{%- endmacro %}
+{% set contact_links = contacts() | trim %}
+{% if mail_kind == "payment_reminder" %}
+{% call ui.callout("info", "No Vietnamese bank account?", "Khách không có tài khoản ngân hàng Việt Nam") %}
+  Scan the VietQR code with <a href="{{ MORETA_URL }}" target="_blank" style="{{ ui.LINK }}">Moreta Pay</a> or
+  <a href="{{ PAYMOJI_URL }}" target="_blank" style="{{ ui.LINK }}">PayMoji</a>, or ask your hotel receptionist to transfer for you.
+  Then send us the receipt with your booking code{% if contact_links %} via {{ contact_links }}{% endif %}.
+  <br><span style="{{ EN }}">Quét mã VietQR bằng Moreta Pay hoặc PayMoji, hoặc nhờ lễ tân khách sạn chuyển khoản giúp, rồi gửi biên lai kèm mã đặt vé cho nhà xe.</span>
 {% endcall %}
+{% else %}
+{% call ui.callout("info", "No Vietnamese bank account? You can still pay", "Không có tài khoản ngân hàng Việt Nam? Quý khách vẫn thanh toán được") %}
+  {% if mail_kind == "confirmation" %}
+  We accept Vietnamese bank transfer by VietQR code. Choose an option now, as setting up an app can take time.
+  <br><span style="{{ EN }}">Nhà xe nhận chuyển khoản qua mã VietQR. Quý khách nên chọn cách thanh toán từ bây giờ vì cài đặt ứng dụng có thể mất thời gian.</span>
+  {% else %}
+  Our code is a Vietnamese bank-transfer QR (VietQR / NAPAS). Choose the option that suits you:
+  <br><span style="{{ EN }}">Đây là mã QR chuyển khoản nội địa (VietQR / NAPAS). Quý khách chọn một trong các cách sau:</span>
+  {% endif %}
+  <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin:8px 0;font-family:{{ ui.FONT }}">
+    {% call option(1, "Ask your hotel receptionist or a Vietnamese friend", "Nhờ lễ tân hoặc bạn bè người Việt") %}
+    No app needed. They scan the code with any Vietnamese banking app and you pay them back.
+    {% endcall %}
+    {% call option(2, "Moreta Pay", "ứng dụng cho du khách") %}
+    Traveller wallet for iPhone and Android. Add money by card, Apple Pay, Google Pay or bank transfer. Passport check required.
+    <a href="{{ MORETA_URL }}" target="_blank" style="{{ ui.LINK }}">How it works</a>
+    {% endcall %}
+    {% call option(3, "PayMoji", "ứng dụng cho du khách") %}
+    Traveller wallet for iPhone and Android. Add money by card or Apple Pay.
+    <a href="{{ PAYMOJI_URL }}" target="_blank" style="{{ ui.LINK }}">Get the app</a>
+    {% endcall %}
+    {% call option(4, "International transfer (Wise, Monzo)", "chuyển khoản quốc tế") %}
+    Send VND to the account number in our payment email, with the transfer memo as the reference if there is a field for it.
+    It can take 1 working day or more, so contact us before you use this option.
+    {% endcall %}
+    {% call option(5, "Pay at our office", "thanh toán tại nhà xe") %}
+    Contact us{% if contact_links %} via {{ contact_links }}{% endif %} before the payment deadline to ask if this is possible.
+    {% endcall %}
+  </table>
+  <strong>After paying</strong> with options 2 to 4, send us the receipt with your booking code{% if booking_code %} <strong>#{{ booking_code }}</strong>{% endif %}{% if contact_links %} via {{ contact_links }}{% endif %}.
+  The transfer memo may not reach us, so we may need to confirm your payment manually. Always check that the VND amount is exact.
+  <br><span style="{{ EN }}">Nếu thanh toán theo cách 2 đến 4, vui lòng gửi biên lai kèm mã đặt vé cho nhà xe, vì nội dung chuyển khoản có thể không được giữ nguyên.</span>
+  <p style="margin:10px 0 0 0;font-size:12px;line-height:1.5;color:#6B7280">
+    Alipay, WeChat Pay and Korean GLN apps are made for VIETQRGlobal shop codes and may not read this one. Apple Pay and Google Pay cannot scan it directly.
+    The apps above are independent services, not affiliated with us. Their fees, limits and eligibility rules apply.
+  </p>
+{% endcall %}
+{% endif %}

@@ -173,14 +173,32 @@ def test_unknown_kind_raises() -> None:
 
 
 @pytest.mark.parametrize("kind", ["confirmation", "payment_request", "payment_reminder"])
-def test_qr_mails_say_vietnamese_banks_only(kind: str) -> None:
-    _, html = render_booking_mail(kind, _details())
-    assert "ngân hàng nội địa Việt Nam" in html
-    assert "Vietnamese bank accounts only" in html
+def test_qr_mails_offer_foreign_payment_options(kind: str) -> None:
+    _, html = render_booking_mail(
+        kind,
+        _details(web_whatsapp="+84 924 300 366", zalo_url="https://zalo.me/0924300366"),
+    )
+    assert "No Vietnamese bank account?" in html
+    assert "https://moretapay.com/supported-countries/vietnam" in html
+    assert "https://www.paymoji.app" in html
+    assert "hotel receptionist" in html
+    # Traveller apps may drop the memo, so guests must send the receipt.
+    assert "send us the receipt" in html
+    assert 'href="https://wa.me/84924300366"' in html
+    assert "&lt;a href" not in html
+
+
+def test_qr_note_without_contacts() -> None:
+    _, html = render_booking_mail(
+        "payment_request", _details(web_whatsapp=None, zalo_url=None, web_phone=None)
+    )
+    assert "wa.me" not in html
+    assert " via ." not in html and " via  " not in html
 
 
 def test_cash_confirmation_has_no_qr_note() -> None:
     _, html = render_booking_mail(
         "confirmation", _details(payment_method="cash_on_pickup")
     )
-    assert "ngân hàng nội địa" not in html
+    assert "VietQR" not in html
+    assert "Moreta" not in html
