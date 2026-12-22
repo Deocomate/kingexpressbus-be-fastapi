@@ -8,11 +8,16 @@
 {% set MORETA_URL = "https://moretapay.com/supported-countries/vietnam" %}
 {% set PAYMOJI_URL = "https://www.paymoji.app" %}
 {% set wa_digits = (web_whatsapp or "") | replace("+", "") | replace(" ", "") | replace(".", "") | replace("-", "") %}
+{# wa.me needs the country code #}
+{% if wa_digits.startswith("0") %}{% set wa_digits = "84" ~ wa_digits[1:] %}{% endif %}
+{% set phone_digits = (web_phone or "") | replace("+", "") | replace(" ", "") | replace(".", "") | replace("-", "") %}
+{# Two different numbers: spell both out so guests don't mix them up (last 9 digits = VN number without 0/+84). #}
+{% set separate_numbers = wa_digits and phone_digits and wa_digits[-9:] != phone_digits[-9:] %}
 {% macro contacts() -%}
 {% set links = [] %}
-{% if wa_digits %}{% set _ = links.append(("https://wa.me/" ~ wa_digits, "WhatsApp")) %}{% endif %}
+{% if wa_digits %}{% set _ = links.append(("https://wa.me/" ~ wa_digits, ("WhatsApp " ~ web_whatsapp) if separate_numbers else "WhatsApp")) %}{% endif %}
 {% if zalo_url %}{% set _ = links.append((zalo_url, "Zalo")) %}{% endif %}
-{% if web_phone %}{% set _ = links.append(("tel:" ~ web_phone, web_phone)) %}{% endif %}
+{% if web_phone %}{% set _ = links.append(("tel:" ~ web_phone, ("hotline " ~ web_phone) if separate_numbers else web_phone)) %}{% endif %}
 {% for url, label in links %}{% if not loop.first %}{{ " or " if loop.last else ", " }}{% endif %}<a href="{{ url }}" style="{{ ui.LINK }}">{{ label }}</a>{% endfor %}
 {%- endmacro %}
 {% macro option(number, title, title_vi) -%}
