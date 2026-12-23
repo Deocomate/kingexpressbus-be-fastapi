@@ -176,9 +176,13 @@ async def list_trip_blocks(
     page: int = 1,
     page_size: int = 25,
     trip_id: int | None = None,
+    all_trips: bool = False,
 ) -> Paginated[TripBlockOut]:
+    """`all_trips=true` lists the blocks that close every trip."""
     stmt = select(TripBlock).order_by(TripBlock.start_date.desc())
-    if trip_id is not None:
+    if all_trips:
+        stmt = stmt.where(TripBlock.trip_id.is_(None))
+    elif trip_id is not None:
         stmt = stmt.where(TripBlock.trip_id == trip_id)
     items, total = await paginate(db, stmt, page=page, page_size=page_size)
     return Paginated(
@@ -189,14 +193,18 @@ async def list_trip_blocks(
     )
 
 
-@router.post("/trip-blocks", response_model=TripBlockOut, status_code=201)
-async def create_trip_block(
-    body: TripBlockWrite, db: DbSession, _: AdminUser, __: SameOrigin
-) -> TripBlock:
+def _check_block(body: TripBlockWrite) -> None:
     if body.block_type not in ("off_day", "sold_out"):
         raise HTTPException(422, detail="block_type must be off_day or sold_out")
     if body.end_date < body.start_date:
         raise HTTPException(422, detail="end_date must be >= start_date")
+
+
+@router.post("/trip-blocks", response_model=TripBlockOut, status_code=201)
+async def create_trip_block(
+    body: TripBlockWrite, db: DbSession, _: AdminUser, __: SameOrigin
+) -> TripBlock:
+    _check_block(body)
     row = TripBlock(
         trip_id=body.trip_id,
         start_date=body.start_date,
@@ -214,6 +222,7 @@ async def create_trip_block(
 async def update_trip_block(
     item_id: int, body: TripBlockWrite, db: DbSession, _: AdminUser, __: SameOrigin
 ) -> TripBlock:
+    _check_block(body)
     row = await db.get(TripBlock, item_id)
     if not row:
         raise HTTPException(404, detail="Not found")

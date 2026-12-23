@@ -71,7 +71,11 @@ async def test_bus_crud_with_service_pivot_and_reorder(admin_client) -> None:
     assert sorted(r.json()["service_ids"]) == sorted([svc1_id, svc2_id])
     assert r.json()["seat_count"] == 30
 
-    r = await admin_client.post("/api/v1/admin/buses/reorder", json={"ids": [bus_id]})
+    # Reorder takes every bus, and other test files may have left some behind.
+    listed = await admin_client.get("/api/v1/admin/buses", params={"page_size": 100})
+    ids = [b["id"] for b in listed.json()["items"]]
+    assert bus_id in ids
+    r = await admin_client.post("/api/v1/admin/buses/reorder", json={"ids": ids})
     assert r.status_code == 200, r.text
 
     r = await admin_client.delete(f"/api/v1/admin/buses/{bus_id}")

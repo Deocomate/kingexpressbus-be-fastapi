@@ -13,7 +13,8 @@ from app.application.booking.booking_shared import (
     _utcnow,
 )
 from app.application.booking.seats import available_seats
-from app.infrastructure.persistence.models import Booking, Bus, Trip, TripBlock
+from app.application.booking.trip_blocks import block_type_on
+from app.infrastructure.persistence.models import Booking, Bus, Trip
 
 
 async def update_booking_fields(
@@ -76,18 +77,7 @@ async def update_booking_fields(
         ).one_or_none()
         if trip_row is None or not trip_row.is_active:
             raise BookingError("Trip not found or inactive")
-        block = (
-            await db.execute(
-                select(TripBlock)
-                .where(
-                    TripBlock.trip_id == booking.trip_id,
-                    TripBlock.start_date <= booking.booking_date,
-                    TripBlock.end_date >= booking.booking_date,
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        block_type = block.block_type if block else None
+        block_type = await block_type_on(db, booking.trip_id, booking.booking_date)
         other_booked_qty = int(
             await db.scalar(
                 select(func.coalesce(func.sum(Booking.quantity), 0))

@@ -27,8 +27,9 @@ from app.application.booking.booking_shared import (
     _utcnow,
 )
 from app.application.booking.seats import available_seats
+from app.application.booking.trip_blocks import block_type_on
 from app.core.config import Settings
-from app.infrastructure.persistence.models import Booking, Bus, Trip, TripBlock
+from app.infrastructure.persistence.models import Booking, Bus, Trip
 
 RestoreMode = Literal["transfer", "cash"]
 
@@ -47,15 +48,7 @@ async def _seats_left(db: AsyncSession, booking: Booking) -> int:
     ).one_or_none()
     if trip_row is None or not trip_row.is_active:
         raise BookingError("Chuyến xe không còn hoạt động")
-    block_type = await db.scalar(
-        select(TripBlock.block_type)
-        .where(
-            TripBlock.trip_id == booking.trip_id,
-            TripBlock.start_date <= booking.booking_date,
-            TripBlock.end_date >= booking.booking_date,
-        )
-        .limit(1)
-    )
+    block_type = await block_type_on(db, booking.trip_id, booking.booking_date)
     booked = int(
         await db.scalar(
             select(func.coalesce(func.sum(Booking.quantity), 0)).where(

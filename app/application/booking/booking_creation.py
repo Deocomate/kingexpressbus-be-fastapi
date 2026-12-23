@@ -25,6 +25,7 @@ from app.application.booking.booking_shared import (
 )
 from app.application.booking.pricing import resolve_effective_price
 from app.application.booking.seats import available_seats
+from app.application.booking.trip_blocks import block_type_on
 from app.core.config import get_settings
 from app.infrastructure.persistence.models import (
     Booking,
@@ -32,7 +33,6 @@ from app.infrastructure.persistence.models import (
     Route,
     RouteStop,
     Trip,
-    TripBlock,
     WebProfile,
 )
 
@@ -199,18 +199,7 @@ async def create_booking(
     if trip_row is None or not trip_row.is_active:
         raise BookingError("Trip not found or inactive")
 
-    block = (
-        await db.execute(
-            select(TripBlock)
-            .where(
-                TripBlock.trip_id == trip_id,
-                TripBlock.start_date <= booking_date,
-                TripBlock.end_date >= booking_date,
-            )
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    block_type = block.block_type if block else None
+    block_type = await block_type_on(db, trip_id, booking_date)
     if block_type in ("sold_out", "off_day"):
         raise BookingError("Trip is blocked for this date")
 

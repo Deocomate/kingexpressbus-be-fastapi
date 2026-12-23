@@ -29,7 +29,8 @@ class TripOut(TripWrite):
 
 
 class TripBlockWrite(BaseModel):
-    trip_id: int
+    # Required on purpose: null closes every trip, so it must be sent explicitly.
+    trip_id: int | None
     start_date: date
     end_date: date
     block_type: str

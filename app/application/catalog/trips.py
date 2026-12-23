@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking.pricing import calculate_breakdown
 from app.application.booking.seats import available_seats
+from app.application.booking.trip_blocks import block_map
 from app.infrastructure.persistence.models import (
     Booking,
     Bus,
@@ -18,7 +19,6 @@ from app.infrastructure.persistence.models import (
     RouteStop,
     Stop,
     Trip,
-    TripBlock,
     bus_bus_service,
 )
 from app.infrastructure.persistence.models.fleet import BusService
@@ -39,25 +39,6 @@ async def _booked_map(
         .group_by(Booking.trip_id)
     )
     return {int(tid): int(qty) for tid, qty in result.all()}
-
-
-async def _block_map(
-    db: AsyncSession, trip_ids: list[int], travel_date: date
-) -> dict[int, TripBlock]:
-    if not trip_ids:
-        return {}
-    result = await db.execute(
-        select(TripBlock).where(
-            TripBlock.trip_id.in_(trip_ids),
-            TripBlock.start_date <= travel_date,
-            TripBlock.end_date >= travel_date,
-        )
-    )
-    out: dict[int, TripBlock] = {}
-    for block in result.scalars():
-        # first block wins
-        out.setdefault(block.trip_id, block)
-    return out
 
 
 async def _bus_services_map(
@@ -99,7 +80,7 @@ async def search_trips(
     trip_ids = [t.id for t, _, _ in rows]
     bus_ids = [b.id for _, _, b in rows]
     booked = await _booked_map(db, trip_ids, travel_date)
-    blocks = await _block_map(db, trip_ids, travel_date)
+    blocks = await block_map(db, trip_ids, travel_date)
     services = await _bus_services_map(db, bus_ids)
 
     items: list[dict[str, Any]] = []
@@ -166,7 +147,7 @@ async def get_trip_details(
     start_p = await db.get(Province, route.province_start_id)
     end_p = await db.get(Province, route.province_end_id)
 
-    blocks = await _block_map(db, [trip.id], travel_date)
+    blocks = await block_map(db, [trip.id], travel_date)
     block = blocks.get(trip.id)
     booked = await _booked_map(db, [trip.id], travel_date)
     services = await _bus_services_map(db, [bus.id])

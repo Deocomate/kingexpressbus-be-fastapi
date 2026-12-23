@@ -167,3 +167,125 @@ async def test_trip_block_crud(admin_client) -> None:
 
     r = await admin_client.delete(f"/api/v1/admin/trips/{trip_id}")
     assert r.status_code == 200
+
+
+async def _make_bookable_trip(admin_client) -> dict:
+    """Booking payload (minus the date) for a new trip on its own route."""
+    route_id, province_id, _ = await _make_route(admin_client)
+    bus_id = await _make_bus(admin_client)
+    district_type = await admin_client.post(
+        "/api/v1/admin/district-types", json={"name": _name("dtype")}
+    )
+    district = await admin_client.post(
+        "/api/v1/admin/districts",
+        json={
+            "province_id": province_id,
+            "district_type_id": district_type.json()["id"],
+            "name": _name("district"),
+        },
+    )
+    stops = {}
+    for stop_type in ("pickup", "dropoff"):
+        stop = await admin_client.post(
+            "/api/v1/admin/stops",
+            json={
+                "district_id": district.json()["id"],
+                "name": _name(stop_type),
+                "address": "Stop St",
+            },
+        )
+        stops[stop_type] = stop.json()["id"]
+        await admin_client.post(
+            f"/api/v1/admin/routes/{route_id}/stops",
+            json={"stop_id": stops[stop_type], "stop_type": stop_type},
+        )
+    trip = await admin_client.post(
+        "/api/v1/admin/trips",
+        json={
+            "bus_id": bus_id,
+            "route_id": route_id,
+            "start_time": "08:00:00",
+            "end_time": "12:00:00",
+            "price": 150000,
+        },
+    )
+    return {
+        "trip_id": trip.json()["id"],
+        "quantity": 1,
+        "customer_name": "Holiday Guest",
+        "customer_phone": "0912345678",
+        "pickup_stop_id": stops["pickup"],
+        "dropoff_stop_id": stops["dropoff"],
+        "total_price": 150000,
+        "payment_method": "cash_on_pickup",
+    }
+
+
+async def test_block_without_trip_closes_every_trip(admin_client) -> None:
+    first = await _make_bookable_trip(admin_client)
+    second = await _make_bookable_trip(admin_client)
+    trip_ids = (first["trip_id"], second["trip_id"])
+
+    async def state(trip_id: int, day: str) -> tuple:
+        r = await admin_client.get(f"/api/v1/public/trips/{trip_id}", params={"date": day})
+        assert r.status_code == 200, r.text
+        return r.json()["is_blocked"], r.json()["block_type"], r.json()["available_seats"]
+
+    async def block(trip_id: int | None, block_type: str) -> int:
+        r = await admin_client.post(
+            "/api/v1/admin/trip-blocks",
+            json={
+                "trip_id": trip_id,
+                "start_date": "2031-02-03",
+                "end_date": "2031-02-05",
+                "block_type": block_type,
+            },
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    all_id = await block(None, "sold_out")
+    try:
+        for trip_id in trip_ids:
+            assert await state(trip_id, "2031-02-03") == (True, "sold_out", 0)
+            assert await state(trip_id, "2031-02-05") == (True, "sold_out", 0)
+            assert await state(trip_id, "2031-02-06") == (False, None, 16)
+
+        r = await admin_client.post(
+            "/api/v1/bookings", json={**first, "booking_date": "2031-02-04"}
+        )
+        assert r.status_code == 422, r.text
+        assert "blocked" in r.text
+
+        # A trip's own block is the one shown for that trip only.
+        await block(trip_ids[0], "off_day")
+        assert (await state(trip_ids[0], "2031-02-04"))[1] == "off_day"
+        assert (await state(trip_ids[1], "2031-02-04"))[1] == "sold_out"
+
+        r = await admin_client.get("/api/v1/admin/trip-blocks", params={"all_trips": True})
+        assert [b["id"] for b in r.json()["items"]] == [all_id]
+        r = await admin_client.get(
+            "/api/v1/admin/trip-blocks", params={"trip_id": trip_ids[1]}
+        )
+        assert r.json()["items"] == []
+    finally:
+        await admin_client.delete(f"/api/v1/admin/trip-blocks/{all_id}")
+
+    assert await state(trip_ids[1], "2031-02-04") == (False, None, 16)
+    r = await admin_client.post(
+        "/api/v1/bookings", json={**second, "booking_date": "2031-02-04"}
+    )
+    assert r.status_code == 201, r.text
+
+
+async def test_block_must_say_which_trips(admin_client) -> None:
+    """Leaving trip_id out must fail, not close every trip."""
+    r = await admin_client.post(
+        "/api/v1/admin/trip-blocks",
+        json={
+            "start_date": "2031-02-03",
+            "end_date": "2031-02-05",
+            "block_type": "sold_out",
+        },
+    )
+    assert r.status_code == 422

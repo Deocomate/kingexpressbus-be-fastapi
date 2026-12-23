@@ -87,15 +87,17 @@ class Trip(Base, TimestampMixin):
 
 
 class TripBlock(Base, TimestampMixin):
+    """Closed dates of one trip, or of every trip when `trip_id` is NULL."""
+
     __tablename__ = "trip_blocks"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    trip_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("trips.id", ondelete="CASCADE")
+    trip_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("trips.id", ondelete="CASCADE"), nullable=True
     )
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
     block_type: Mapped[str] = mapped_column(String(255))
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    trip: Mapped[Trip] = relationship(back_populates="blocks")
+    trip: Mapped[Trip | None] = relationship(back_populates="blocks")
