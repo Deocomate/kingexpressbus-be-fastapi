@@ -2,8 +2,9 @@
 
 The deadline is fixed when the admin confirms the booking (the payment
 request email with the QR goes out then): 6 hours, or 2 hours when the trip
-leaves within 24 hours, capped at 1 hour before departure and never shorter
-than 30 minutes. Shortly before it, the customer gets one ``payment_reminder``
+leaves within 24 hours. Confirmed outside 9:00-17:00 local time, the customer
+is likely asleep, so the deadline is the next noon instead. Always capped at
+1 hour before departure and never shorter than 30 minutes. Shortly before it, the customer gets one ``payment_reminder``
 email; unpaid bookings past it are cancelled, which frees the seats, and the
 customer gets a ``payment_expired`` email.
 
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, or_, select
@@ -36,30 +37,51 @@ _REMINDER_MAX_LEAD = timedelta(minutes=60)
 _REMINDER_MIN_WINDOW = timedelta(minutes=45)
 
 
-def departure_utc(booking_date: date, start_time: time, settings: Settings) -> datetime:
-    """Naive-UTC departure of a trip on ``booking_date`` (local app timezone)."""
+def _app_tz(settings: Settings) -> tzinfo:
     try:
-        tz = ZoneInfo(settings.app_timezone)
+        return ZoneInfo(settings.app_timezone)
     except Exception:
         # No tz database (e.g. Windows without tzdata). Vietnam has no DST.
-        tz = (
+        return (
             timezone(timedelta(hours=7))
             if settings.app_timezone in ("Asia/Ho_Chi_Minh", "Asia/Saigon")
             else timezone.utc
         )
-    local = datetime.combine(booking_date, start_time).replace(tzinfo=tz)
+
+
+def departure_utc(booking_date: date, start_time: time, settings: Settings) -> datetime:
+    """Naive-UTC departure of a trip on ``booking_date`` (local app timezone)."""
+    local = datetime.combine(booking_date, start_time).replace(tzinfo=_app_tz(settings))
     return local.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _off_hours_deadline(confirmed_at: datetime, settings: Settings) -> datetime | None:
+    """Next local noon (naive UTC) when confirmed outside working hours, else None.
+
+    17:00-24:00 gives noon of the next day; 0:00-9:00 gives noon of that same day.
+    """
+    local = confirmed_at.replace(tzinfo=timezone.utc).astimezone(_app_tz(settings))
+    if settings.payment_day_start_hour <= local.hour < settings.payment_day_end_hour:
+        return None
+    day = local.date()
+    if local.hour >= settings.payment_day_end_hour:
+        day += timedelta(days=1)
+    return departure_utc(day, time(settings.payment_off_hours_deadline_hour), settings)
 
 
 def compute_payment_deadline(
     confirmed_at: datetime, departure: datetime | None, settings: Settings
 ) -> datetime:
     """Naive-UTC deadline for a booking confirmed at ``confirmed_at``."""
-    near = departure is not None and departure - confirmed_at < timedelta(
-        hours=settings.payment_near_departure_hours
-    )
-    hours = settings.payment_window_hours_near if near else settings.payment_window_hours
-    deadline = confirmed_at + timedelta(hours=hours)
+    deadline = _off_hours_deadline(confirmed_at, settings)
+    if deadline is None:
+        near = departure is not None and departure - confirmed_at < timedelta(
+            hours=settings.payment_near_departure_hours
+        )
+        hours = (
+            settings.payment_window_hours_near if near else settings.payment_window_hours
+        )
+        deadline = confirmed_at + timedelta(hours=hours)
     if departure is not None:
         cutoff = departure - timedelta(
             minutes=settings.payment_cutoff_before_departure_minutes

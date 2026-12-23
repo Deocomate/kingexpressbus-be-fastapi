@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     payment_near_departure_hours: int = 24
     payment_cutoff_before_departure_minutes: int = 60
     payment_min_window_minutes: int = 30
+    # Confirmed outside [start, end) local time (evening, night, early
+    # morning): the customer has until the next noon instead of 6h / 2h.
+    payment_day_start_hour: int = 9
+    payment_day_end_hour: int = 17
+    payment_off_hours_deadline_hour: int = 12
 
     mail_host: str = "smtp.gmail.com"
     mail_port: int = 587

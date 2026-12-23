@@ -165,27 +165,50 @@ def _at(hour: int, minute: int = 0, day: int = 20) -> datetime:
     return datetime(2026, 12, day, hour, minute)
 
 
+# 03:00 UTC = 10:00 in Vietnam, inside working hours.
 def test_far_trip_gets_six_hours() -> None:
-    confirmed = _at(1)
-    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(1, day=23), SETTINGS)
+    confirmed = _at(3)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(3, day=23), SETTINGS)
     assert deadline == confirmed + timedelta(hours=6)
 
 
 def test_trip_within_a_day_gets_two_hours() -> None:
-    confirmed = _at(1)
+    confirmed = _at(3)
     deadline = payment_expiry.compute_payment_deadline(confirmed, _at(20), SETTINGS)
     assert deadline == confirmed + timedelta(hours=2)
 
 
 def test_deadline_capped_one_hour_before_departure() -> None:
-    confirmed = _at(1)
-    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(2, 30), SETTINGS)
-    assert deadline == _at(1, 30)
+    confirmed = _at(3)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(4, 45), SETTINGS)
+    assert deadline == _at(3, 45)
+
+
+@pytest.mark.parametrize(
+    ("confirmed", "expected"),
+    [
+        (_at(1, 59), _at(5)),  # 08:59 -> 12:00 the same day
+        (_at(2), _at(8)),  # 09:00: normal 6h
+        (_at(9, 59), _at(15, 59)),  # 16:59: normal 6h
+        (_at(10), _at(5, day=21)),  # 17:00 -> 12:00 the next day
+        (_at(15), _at(5, day=21)),  # 22:00 -> 12:00 the next day
+        (_at(18), _at(5, day=21)),  # 01:00 on the 21st -> 12:00 on the 21st
+    ],
+)
+def test_off_hours_confirmation_lasts_until_noon(confirmed, expected) -> None:
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(3, day=25), SETTINGS)
+    assert deadline == expected
+
+
+def test_off_hours_deadline_still_before_departure() -> None:
+    # Confirmed 22:00, trip at 07:00 the next morning: pay before 06:00.
+    deadline = payment_expiry.compute_payment_deadline(_at(15), _at(0, day=21), SETTINGS)
+    assert deadline == _at(23)
 
 
 def test_deadline_never_shorter_than_30_minutes() -> None:
-    confirmed = _at(1)
-    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(1, 40), SETTINGS)
+    confirmed = _at(3)
+    deadline = payment_expiry.compute_payment_deadline(confirmed, _at(3, 40), SETTINGS)
     assert deadline == confirmed + timedelta(minutes=30)
 
 

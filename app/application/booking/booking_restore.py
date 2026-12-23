@@ -6,7 +6,7 @@ free and the trip not yet gone.
 
 ``mode``:
 - ``transfer``: keep waiting for the bank transfer, with a fresh deadline
-  (6h / 2h rule, counted from now) — the expiry sweep applies again.
+  (same rule as a new confirmation, counted from now) — the expiry sweep applies again.
 - ``cash``: switch to pay at the office / on board — no deadline.
 """
 

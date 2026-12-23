@@ -55,7 +55,8 @@ async def test_restore_transfer_gets_fresh_deadline_and_payment_email() -> None:
     )
     assert booking.status == "confirmed"
     assert booking.payment_method == "online_banking"
-    assert booking.payment_deadline_at > _utcnow() + timedelta(hours=5)
+    # Fresh deadline whatever the time of day (6h, or the next noon off-hours).
+    assert booking.payment_deadline_at > _utcnow() + timedelta(hours=2)
     assert booking.payment_reminder_sent_at is None
     assert result.email_action == "payment_request"
     assert not payment_expiry.is_payment_expired(booking)
