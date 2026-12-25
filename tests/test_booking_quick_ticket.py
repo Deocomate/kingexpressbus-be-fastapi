@@ -119,3 +119,28 @@ async def test_payment_needs_issue_ticket(admin_client, body) -> None:
         URL, json={**body, "issue_ticket": False, "payment": {"payment_status": "paid"}}
     )
     assert r.status_code == 422, r.text
+
+
+async def test_trip_picker_tells_same_time_trips_apart(admin_client, body) -> None:
+    async with AsyncSessionLocal() as db:
+        trip = await db.get(Trip, body["trip_id"])
+        db.add(Trip(
+            bus_id=trip.bus_id, route_id=trip.route_id, start_time=trip.start_time,
+            end_time=trip.end_time, price=1, is_active=False,
+        ))
+        await db.commit()
+        route_id = trip.route_id
+    try:
+        r = await admin_client.get(
+            "/api/v1/admin/options/trips", params={"q": "Quick A", "route_id": route_id}
+        )
+        assert r.json()["results"] == [{
+            "id": body["trip_id"],
+            "text": "21:30 · VIP 22 cabin double · 300.000đ · Quick A - Quick B",
+        }]
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                delete(Trip).where(Trip.route_id == route_id, Trip.id != body["trip_id"])
+            )
+            await db.commit()

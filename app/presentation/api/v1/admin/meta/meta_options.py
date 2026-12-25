@@ -23,6 +23,10 @@ from app.presentation.schemas.admin_common import OptionItem, OptionsOut
 router = APIRouter(prefix="/admin", tags=["admin-meta"])
 
 
+def _vnd(amount: int | None) -> str:
+    return f"{int(amount or 0):,}đ".replace(",", ".")
+
+
 @router.get("/options/{resource}", response_model=OptionsOut)
 async def options_search(
     resource: str,
@@ -54,16 +58,24 @@ async def options_search(
         results = [OptionItem(id=r[0], text=r[1]) for r in rows]
     elif resource == "trips":
         stmt = (
-            select(Trip.id, Trip.start_time, Route.name)
+            select(Trip.id, Trip.start_time, Route.name, Bus.name, Trip.price)
             .join(Route, Trip.route_id == Route.id)
-            .where(Route.name.like(like))
+            .join(Bus, Trip.bus_id == Bus.id)
+            .where(Route.name.like(like), Trip.is_active.is_(True))
+            .order_by(Route.name, Trip.start_time, Bus.name)
             .limit(50)
         )
         if route_id:
             stmt = stmt.where(Trip.route_id == route_id)
         rows = (await db.execute(stmt)).all()
+        # Several buses leave at the same time: time and bus come first so they
+        # still show when the picker cuts the text short.
         results = [
-            OptionItem(id=r[0], text=f"{r[2]} @ {r[1]}") for r in rows
+            OptionItem(
+                id=r[0],
+                text=f"{r[1]:%H:%M} · {r[3]} · {_vnd(r[4])} · {r[2]}",
+            )
+            for r in rows
         ]
     elif resource == "provinces":
         rows = (
