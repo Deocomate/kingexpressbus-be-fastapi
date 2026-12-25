@@ -32,6 +32,7 @@ def web_profile_to_out(profile: WebProfile) -> WebProfileOut:
         phone=profile.phone,
         hotline=profile.hotline,
         whatsapp=profile.whatsapp,
+        whatsapp_2=profile.whatsapp_2 if profile.whatsapp_2_enabled else None,
         address=profile.address,
         facebook_url=profile.facebook_url,
         zalo_url=profile.zalo_url,

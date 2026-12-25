@@ -18,6 +18,7 @@ class WebProfileOut(BaseModel):
     phone: str | None = None
     hotline: str | None = None
     whatsapp: str | None = None
+    whatsapp_2: str | None = None  # null while switched off
     address: str | None = None
     facebook_url: str | None = None
     zalo_url: str | None = None

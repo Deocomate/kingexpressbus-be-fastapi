@@ -58,6 +58,25 @@ async def test_web_profile_online_payment_enabled_toggle(admin_client) -> None:
     assert r.json()["online_payment_enabled"] is True
 
 
+async def test_second_whatsapp_is_public_only_while_switched_on(admin_client) -> None:
+    profile = (await admin_client.get("/api/v1/admin/web-profiles")).json()[0]
+    path = f"/api/v1/admin/web-profiles/{profile['id']}"
+    number = "+84924300366"
+
+    for enabled in (True, False):
+        r = await admin_client.put(
+            path, json={"whatsapp_2": number, "whatsapp_2_enabled": enabled}
+        )
+        assert r.status_code == 200, r.text
+        # The number itself is kept, so it can be switched back on.
+        assert r.json()["whatsapp_2"] == number
+        assert r.json()["whatsapp_2_enabled"] is enabled
+        assert r.json()["whatsapp"] == profile["whatsapp"]
+
+        public = (await admin_client.get("/api/v1/public/web-profile")).json()
+        assert public["whatsapp_2"] == (number if enabled else None)
+
+
 async def test_web_profile_get_missing_404(admin_client) -> None:
     r = await admin_client.get("/api/v1/admin/web-profiles/999999999")
     assert r.status_code == 404

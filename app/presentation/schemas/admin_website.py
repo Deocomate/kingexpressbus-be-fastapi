@@ -15,6 +15,8 @@ class WebProfileWrite(BaseModel):
     phone: str | None = None
     hotline: str | None = None
     whatsapp: str | None = None
+    whatsapp_2: str | None = Field(default=None, max_length=64)
+    whatsapp_2_enabled: bool | None = None
     address: str | None = None
     facebook_url: str | None = None
     zalo_url: str | None = None
@@ -28,6 +30,7 @@ class WebProfileAdminOut(WebProfileWrite):
     profile_name: str
     is_default: bool
     online_payment_enabled: bool = True
+    whatsapp_2_enabled: bool = False
 
     model_config = {"from_attributes": True}
 
