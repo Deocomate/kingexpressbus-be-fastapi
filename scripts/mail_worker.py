@@ -1,4 +1,5 @@
-"""Poll mail_jobs and send via Gmail SMTP; also remind and cancel unpaid bank-transfer bookings."""
+"""Poll mail_jobs and send via Gmail SMTP; also remind and cancel unpaid bank-transfer
+bookings, and answer WhatsApp chats."""
 
 from __future__ import annotations
 
@@ -11,9 +12,12 @@ import time
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 
 from app.application.booking import payment_expiry
+from app.application.whatsapp.replies import process_one
 from app.core.config import get_settings
+from app.infrastructure.llm.openrouter import OpenRouterModel
 from app.infrastructure.mail import mail_queue
 from app.infrastructure.persistence.session import AsyncSessionLocal
+from app.infrastructure.whatsapp.client import CloudApiSender
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,6 +28,8 @@ logger = logging.getLogger("mail_worker")
 _stop = False
 # How often to look for bank-transfer bookings due a reminder or past their deadline.
 EXPIRY_SWEEP_SECONDS = 30.0
+# Chats answered at the same time; a slow model never holds up the mail.
+WHATSAPP_WORKERS = 3
 
 
 def _handle_stop(*_args: object) -> None:
@@ -73,6 +79,38 @@ async def run_worker(*, sleep_seconds: float, once: bool) -> None:
             await asyncio.sleep(sleep_seconds)
 
 
+async def run_whatsapp_bot(*, sleep_seconds: float) -> None:
+    settings = get_settings()
+    if not settings.whatsapp_enabled:
+        logger.info("WhatsApp bot not configured")
+        return
+    model, sender = OpenRouterModel(settings), CloudApiSender(settings)
+    logger.info("WhatsApp bot worker started (model=%s)", settings.openrouter_model)
+    while not _stop:
+        try:
+            busy = await process_one(AsyncSessionLocal, settings, model, sender)
+        except SQLAlchemyError as exc:
+            logger.warning("WhatsApp bot DB not ready yet: %s", type(exc).__name__)
+            await asyncio.sleep(5.0)
+            continue
+        except Exception:
+            logger.exception("WhatsApp bot worker error")
+            await asyncio.sleep(5.0)
+            continue
+        if not busy:
+            await asyncio.sleep(sleep_seconds)
+
+
+async def run_all(*, sleep_seconds: float, once: bool) -> None:
+    if once:
+        await run_worker(sleep_seconds=sleep_seconds, once=True)
+        return
+    await asyncio.gather(
+        run_worker(sleep_seconds=sleep_seconds, once=False),
+        *(run_whatsapp_bot(sleep_seconds=sleep_seconds) for _ in range(WHATSAPP_WORKERS)),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Process durable mail_jobs via SMTP")
     parser.add_argument(
@@ -94,7 +132,7 @@ def main() -> None:
     except (AttributeError, ValueError):
         pass
 
-    asyncio.run(run_worker(sleep_seconds=args.sleep, once=args.once))
+    asyncio.run(run_all(sleep_seconds=args.sleep, once=args.once))
 
 
 if __name__ == "__main__":

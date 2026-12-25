@@ -23,6 +23,12 @@ from app.infrastructure.persistence.models.user import (
     User,
 )
 from app.infrastructure.persistence.models.website import Menu, WebProfile
+from app.infrastructure.persistence.models.whatsapp import (
+    WhatsAppAiRun,
+    WhatsAppConversation,
+    WhatsAppMessage,
+    WhatsAppSettings,
+)
 
 __all__ = [
     "Booking",
@@ -51,5 +57,9 @@ __all__ = [
     "TripBlock",
     "User",
     "WebProfile",
+    "WhatsAppAiRun",
+    "WhatsAppConversation",
+    "WhatsAppMessage",
+    "WhatsAppSettings",
     "bus_bus_service",
 ]

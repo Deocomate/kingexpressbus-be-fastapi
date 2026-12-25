@@ -127,6 +127,29 @@ class Settings(BaseSettings):
     mail_max_attempts: int = 3
     mail_queue_inline: bool = True
 
+    # WhatsApp bot (Meta Cloud API). Without all four values the webhook
+    # refuses every request. The on/off switch lives in the admin page.
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_app_secret: str = ""  # verifies X-Hub-Signature-256
+    whatsapp_verify_token: str = ""  # any random string, repeated in Meta's form
+    whatsapp_api_base: str = "https://graph.facebook.com/v27.0"
+
+    openrouter_api_key: str = ""
+    openrouter_api_base: str = "https://openrouter.ai/api/v1"
+    # Claude, GPT and Gemini are refused by OpenRouter for requests from Vietnam,
+    # where the server is.
+    openrouter_model: str = "deepseek/deepseek-v4.1-flash-1214"
+    openrouter_fallback_models: str = "mistralai/mistral-5-flash"  # comma-separated
+    openrouter_max_tokens: int = 1000
+    openrouter_timeout_seconds: float = 45
+
+    # Above either limit the bot hands the chat to staff instead of answering.
+    whatsapp_bot_daily_budget_usd: float = 2.0
+    whatsapp_bot_max_replies_per_day: int = 40  # per conversation
+    # Wait for the customer to finish typing several short messages.
+    whatsapp_bot_reply_delay_seconds: int = 5
+
     @model_validator(mode="after")
     def _reject_default_secrets(self) -> "Settings":
         """Outside local/test, refuse to boot with the public default keys.
@@ -205,6 +228,18 @@ class Settings(BaseSettings):
     @property
     def cors_allows_all(self) -> bool:
         return "*" in self.cors_origin_list
+
+    @property
+    def whatsapp_enabled(self) -> bool:
+        return all(
+            v.strip()
+            for v in (
+                self.whatsapp_access_token,
+                self.whatsapp_phone_number_id,
+                self.whatsapp_app_secret,
+                self.whatsapp_verify_token,
+            )
+        )
 
     @property
     def sepay_enabled(self) -> bool:

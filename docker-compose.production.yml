@@ -11,6 +11,7 @@
 #   MAIL_USERNAME / MAIL_PASSWORD                        → booking emails
 #   SEPAY_BANK_NAME / SEPAY_BANK_ACCOUNT / SEPAY_WEBHOOK_API_KEY
 #                                                        → bank transfer (my.sepay.vn)
+#   WHATSAPP_* + OPENROUTER_API_KEY                      → WhatsApp bot (docs/whatsapp-bot.md)
 
 services:
   mysql:
@@ -80,6 +81,14 @@ services:
       SEPAY_BANK_ACCOUNT: ${SEPAY_BANK_ACCOUNT:-}
       SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:-}
       SEPAY_WEBHOOK_API_KEY: ${SEPAY_WEBHOOK_API_KEY:-}
+
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      WHATSAPP_BOT_DAILY_BUDGET_USD: ${WHATSAPP_BOT_DAILY_BUDGET_USD:-}
     expose:
       - "8000"
     volumes:
@@ -115,6 +124,22 @@ services:
       MAIL_QUEUE_INLINE: "false"
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+
+      # The bot sends payment QR codes from here.
+      SEPAY_BANK_NAME: ${SEPAY_BANK_NAME:-}
+      SEPAY_BANK_ACCOUNT: ${SEPAY_BANK_ACCOUNT:-}
+      SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:-}
+      SEPAY_WEBHOOK_API_KEY: ${SEPAY_WEBHOOK_API_KEY:-}
+
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-https://kingexpressbus.com}
+
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      WHATSAPP_BOT_DAILY_BUDGET_USD: ${WHATSAPP_BOT_DAILY_BUDGET_USD:-}
     volumes:
       - app_secrets:/run/keb-secrets:ro
     depends_on:

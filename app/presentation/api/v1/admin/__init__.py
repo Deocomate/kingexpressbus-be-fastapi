@@ -14,6 +14,7 @@ from app.presentation.api.v1.admin import (
     tours_admin,
     trips_admin,
     website,
+    whatsapp,
 )
 
 admin_router = APIRouter()
@@ -25,6 +26,7 @@ admin_router.include_router(surcharges.router)
 admin_router.include_router(website.router)
 admin_router.include_router(bookings.router)
 admin_router.include_router(message_templates.router)
+admin_router.include_router(whatsapp.router)
 admin_router.include_router(hotels_admin.router)
 admin_router.include_router(tours_admin.router)
 admin_router.include_router(meta.router)
