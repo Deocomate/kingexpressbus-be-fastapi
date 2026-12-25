@@ -208,6 +208,22 @@ class BookingPaymentUpdateIn(BaseModel):
     payment_note: str | None = Field(default=None, max_length=255)
 
 
+class AdminBookingCreateIn(BookingCreateIn):
+    """Manual create. ``issue_ticket``: quick ticket for a WhatsApp/phone
+    customer — confirmed straight away, no email (staff send the ticket).
+    """
+
+    issue_ticket: bool = False
+    # Money already collected; only with issue_ticket.
+    payment: BookingPaymentUpdateIn | None = None
+
+    @model_validator(mode="after")
+    def payment_needs_issue_ticket(self) -> AdminBookingCreateIn:
+        if self.payment is not None and not self.issue_ticket:
+            raise ValueError("payment requires issue_ticket")
+        return self
+
+
 class BookingStaffNoteIn(BaseModel):
     """Admin follow-up. Only the fields sent are changed.
 

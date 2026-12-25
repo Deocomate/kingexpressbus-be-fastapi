@@ -4,16 +4,22 @@ from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
-from app.application.booking import booking_creation, booking_edit
+from app.application.booking import (
+    booking_creation,
+    booking_edit,
+    booking_payment,
+    booking_status,
+)
+from app.application.booking import booking_admin_query as booking_query
 from app.application.booking.booking_shared import BookingError, PriceChangedError
 from app.core.contact_validation import ContactError, validate_booking_contact
 from app.core.deps import AppSettings, DbSession
 from app.presentation.api.v1.admin.bookings._shared import bg_mail, booking_out
 from app.presentation.api.v1.admin.deps import AdminUser, SameOrigin
 from app.presentation.schemas.booking import (
-    BookingAdminUpdateIn,
+    AdminBookingCreateIn,
     AdminBookingOut,
-    BookingCreateIn,
+    BookingAdminUpdateIn,
 )
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
@@ -42,7 +48,7 @@ async def _validated_contact(
 
 @router.post("", response_model=AdminBookingOut, status_code=status.HTTP_201_CREATED)
 async def admin_create_booking(
-    body: BookingCreateIn,
+    body: AdminBookingCreateIn,
     background_tasks: BackgroundTasks,
     db: DbSession,
     settings: AppSettings,
@@ -54,6 +60,9 @@ async def admin_create_booking(
     Reuses the exact same server-authoritative pricing path as the public
     client funnel (app/presentation/api/v1/bookings/booking_routes.py create_booking) —
     no separate admin pricing logic to keep in sync.
+
+    ``issue_ticket`` also confirms it (and records the payment, if any) in the
+    same transaction and sends no email.
     """
     customer_email, customer_phone = await _validated_contact(
         settings,
@@ -78,6 +87,14 @@ async def admin_create_booking(
             hotel_pickup_address=body.hotel_pickup_address,
             notes_text=body.notes,
         )
+        if body.issue_ticket:
+            await booking_status.update_booking_status(
+                db, booking.id, "confirmed", settings=settings
+            )
+            if body.payment is not None:
+                await booking_payment.update_booking_payment(
+                    db, booking.id, **body.payment.model_dump()
+                )
         await db.commit()
         await db.refresh(booking)
     except PriceChangedError as exc:
@@ -90,7 +107,10 @@ async def admin_create_booking(
         await db.rollback()
         raise HTTPException(exc.status_code, detail=exc.message) from exc
 
-    background_tasks.add_task(bg_mail, booking.id, "confirmation", settings)
+    if not body.issue_ticket:
+        background_tasks.add_task(bg_mail, booking.id, "confirmation", settings)
+    # Trip and stop names: the ticket is printed from this response.
+    await booking_query.attach_trip_details(db, [booking])
     return booking_out(booking)
 
 
