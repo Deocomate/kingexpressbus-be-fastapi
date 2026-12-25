@@ -175,6 +175,9 @@ async def get_trip_details(
             "stop_id": stop.id,
             "name": stop.name,
             "address": stop.address,
+            "map_url": stop.map_url,
+            "latitude": stop.latitude,
+            "longitude": stop.longitude,
             "stop_type": rs.stop_type,
             "priority": rs.priority,
         }

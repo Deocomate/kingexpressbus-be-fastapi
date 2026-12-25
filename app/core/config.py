@@ -119,6 +119,9 @@ class Settings(BaseSettings):
     mail_from_name: str = "King Express Bus"
     # Empty → web profile email, then mail_from (see mail recipients).
     admin_notify_email: str = ""
+    # Local / test runs only: every mail goes here instead of to its recipients.
+    # Empty → mail_from. Ignored in production.
+    mail_test_recipient: str = ""
     # Reject customer emails whose domain cannot receive mail (DNS MX check).
     email_deliverability_check: bool = True
     mail_max_attempts: int = 3
@@ -132,7 +135,7 @@ class Settings(BaseSettings):
         carries the user id). The Docker entrypoint generates real secrets
         into SECRETS_DIR, so this only fires on a broken deploy.
         """
-        if self.app_env.strip().lower() in _LOCAL_ENVS:
+        if self.is_local:
             return self
         weak = [
             name
@@ -170,6 +173,18 @@ class Settings(BaseSettings):
         if not self.mail_from:
             self.mail_from = self.mail_username
         return self
+
+    @property
+    def is_local(self) -> bool:
+        """Local or test run, as opposed to a deployed site."""
+        return self.app_env.strip().lower() in _LOCAL_ENVS
+
+    @property
+    def mail_redirect(self) -> str | None:
+        """The one inbox local / test mail may reach; None on a deployed site."""
+        if not self.is_local:
+            return None
+        return self.mail_test_recipient.strip() or self.mail_from
 
     @property
     def database_url(self) -> str:

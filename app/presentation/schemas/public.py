@@ -74,6 +74,9 @@ class RouteStopPublicOut(BaseModel):
     stop_type: str
     district_name: str
     province_name: str
+    map_url: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class RouteDetailOut(RouteListOut):
@@ -145,6 +148,9 @@ class OfficeOut(BaseModel):
     name: str
     address: str | None = None
     district_name: str
+    map_url: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class OfficeProvinceGroupOut(BaseModel):

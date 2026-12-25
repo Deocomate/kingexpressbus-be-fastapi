@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Double, ForeignKey, Integer, String
 from sqlalchemy.dialects.mysql import JSON, LONGTEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -69,6 +69,10 @@ class Stop(Base, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(255))
     address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # Google Maps link staff share with guests, and the point it opens.
+    map_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Double, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Double, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, default=0)
 
     district: Mapped[District] = relationship(back_populates="stops")

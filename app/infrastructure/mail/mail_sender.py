@@ -30,6 +30,12 @@ class SmtpMailSender:
             return
 
         message = EmailMessage()
+        # Test bookings use made-up customers and the real admin address: keep
+        # them out of both inboxes. Production has no redirect.
+        redirect = self._settings.mail_redirect
+        if redirect:
+            message["X-Original-To"] = ", ".join(to)
+            to, subject = [redirect], f"[TEST] {subject}"
         message["From"] = (
             f"{self._settings.mail_from_name} <{self._settings.mail_from}>"
         )

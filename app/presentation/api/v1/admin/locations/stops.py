@@ -80,6 +80,9 @@ async def create_stop(
         district_id=body.district_id,
         name=body.name,
         address=body.address,
+        map_url=body.map_url,
+        latitude=body.latitude,
+        longitude=body.longitude,
         priority=body.priority if body.priority is not None else max_p + 1,
     )
     db.add(row)
@@ -98,6 +101,10 @@ async def update_stop(
     row.district_id = body.district_id
     row.name = body.name
     row.address = body.address
+    # Older clients do not send these: keep what is stored.
+    for field in ("map_url", "latitude", "longitude"):
+        if field in body.model_fields_set:
+            setattr(row, field, getattr(body, field))
     if body.priority is not None:
         row.priority = body.priority
     await db.commit()

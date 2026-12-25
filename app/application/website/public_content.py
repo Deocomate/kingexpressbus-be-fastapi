@@ -28,6 +28,9 @@ class OfficeRow:
     province_name: str
     province_priority: int
     stop_priority: int
+    map_url: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,9 @@ class RouteStopRow:
     stop_type: str
     district_name: str
     province_name: str
+    map_url: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 async def get_default_web_profile(db: AsyncSession) -> WebProfile:
@@ -85,6 +91,9 @@ async def list_route_offices(db: AsyncSession) -> list[OfficeRow]:
                 province_name=province.name,
                 province_priority=int(province.priority or 0),
                 stop_priority=int(stop.priority or 0),
+                map_url=stop.map_url,
+                latitude=stop.latitude,
+                longitude=stop.longitude,
             )
         )
     return rows
@@ -108,6 +117,9 @@ async def list_public_route_stops(db: AsyncSession, route_id: int) -> list[Route
             stop_type=route_stop.stop_type,
             district_name=district.name,
             province_name=province.name,
+            map_url=stop.map_url,
+            latitude=stop.latitude,
+            longitude=stop.longitude,
         )
         for route_stop, stop, district, province in result.all()
     ]

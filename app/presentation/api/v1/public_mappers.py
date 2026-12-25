@@ -87,6 +87,9 @@ def offices_grouped_by_province(rows: list[OfficeRow]) -> list[OfficeProvinceGro
                 name=row.name,
                 address=row.address,
                 district_name=row.district_name,
+                map_url=row.map_url,
+                latitude=row.latitude,
+                longitude=row.longitude,
             )
         )
     return [groups[pid] for pid in order]
@@ -108,6 +111,9 @@ def route_detail_to_out(route: Route, stops: list[RouteStopRow]) -> RouteDetailO
                 stop_type=row.stop_type,
                 district_name=row.district_name,
                 province_name=row.province_name,
+                map_url=row.map_url,
+                latitude=row.latitude,
+                longitude=row.longitude,
             )
             for row in stops
         ],

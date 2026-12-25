@@ -66,6 +66,9 @@ class StopWrite(BaseModel):
     district_id: int
     name: str = Field(min_length=1, max_length=1000)
     address: str = Field(min_length=1, max_length=1000)
+    map_url: str | None = Field(default=None, max_length=1000, pattern=r"^https://\S+$")
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     priority: int | None = None
 
 

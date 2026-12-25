@@ -84,7 +84,14 @@ async def test_public_route_detail_includes_stops(admin_client) -> None:
     stop = (
         await admin_client.post(
             "/api/v1/admin/stops",
-            json={"district_id": district["id"], "name": _name("stop"), "address": "12 Phố Huế"},
+            json={
+                "district_id": district["id"],
+                "name": _name("stop"),
+                "address": "12 Phố Huế",
+                "map_url": "https://maps.app.goo.gl/abc",
+                "latitude": 21.0335,
+                "longitude": 105.8478889,
+            },
         )
     ).json()
     r = await admin_client.post(
@@ -112,6 +119,9 @@ async def test_public_route_detail_includes_stops(admin_client) -> None:
                 "stop_type": "pickup",
                 "district_name": district["name"],
                 "province_name": start["name"],
+                "map_url": "https://maps.app.goo.gl/abc",
+                "latitude": 21.0335,
+                "longitude": 105.8478889,
             }
         ]
     finally:

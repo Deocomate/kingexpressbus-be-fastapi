@@ -44,6 +44,8 @@ os.environ["DB_USERNAME"] = TEST_DB_USERNAME
 os.environ["DB_PASSWORD"] = TEST_DB_PASSWORD
 # Tests use reserved domains (example.com) and must not hit DNS.
 os.environ["EMAIL_DELIVERABILITY_CHECK"] = "false"
+# Whatever .env says: mail sent by a test is redirected (Settings.mail_redirect).
+os.environ["APP_ENV"] = "test"
 
 ADMIN_EMAIL = "admin@kingexpressbus.com"
 ADMIN_PASSWORD = "Admin@123"
