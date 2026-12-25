@@ -10,6 +10,11 @@ URL = "/api/v1/admin/message-templates"
 
 
 async def test_crud_search_and_reorder(admin_client) -> None:
+    # Migration 0018 seeds the ready-made templates, in this order.
+    items = (await admin_client.get(URL)).json()["items"]
+    assert [i["title"][:7] for i in items] == [f"[EN] {n}." for n in range(1, 6)]
+    seeded = [i["id"] for i in items]
+
     content = "Dạ em chào anh/chị 👋\nXe đón lúc 21:30 ạ."
     first = await admin_client.post(URL, json={"title": " Giờ đón ", "content": content})
     assert first.status_code == 201, first.text
@@ -22,13 +27,13 @@ async def test_crud_search_and_reorder(admin_client) -> None:
         res = await admin_client.get(URL, params=params)
         return [i["id"] for i in res.json()["items"]]
 
-    assert await ids() == [b, a]
+    assert await ids() == [b, a, *seeded]
     assert await ids(q="21:30") == [a]
     assert await ids(q="%") == [b]
 
-    res = await admin_client.post(f"{URL}/reorder", json={"ids": [a, b]})
+    res = await admin_client.post(f"{URL}/reorder", json={"ids": [a, b, *seeded]})
     assert res.status_code == 200, res.text
-    assert await ids() == [a, b]
+    assert await ids() == [a, b, *seeded]
 
     res = await admin_client.put(f"{URL}/{a}", json={"title": "Đón khách", "content": "x"})
     assert res.json()["title"] == "Đón khách"

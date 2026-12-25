@@ -76,6 +76,36 @@ async def test_restore_cash_has_no_deadline() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["cash_on_pickup", "online_banking"])
+@pytest.mark.parametrize("mode", ["transfer", "cash"])
+async def test_restore_paid_keeps_method_and_has_no_deadline(method, mode) -> None:
+    # Booked as "pay at the office", then paid by transfer: must be restorable.
+    booking = _booking(payment_method=method, payment_status="paid")
+    result = await booking_restore.restore_booking(
+        _db(booking), 7, mode=mode, settings=SETTINGS
+    )
+    assert booking.status == "confirmed"
+    assert booking.payment_status == "paid"
+    assert booking.payment_method == method
+    assert payment_expiry.payment_deadline(booking, SETTINGS) is None
+    assert not payment_expiry.is_overdue(booking, SETTINGS)
+    assert "đã thanh toán" in booking.notes
+    assert result.email_action == "approval"
+
+
+@pytest.mark.asyncio
+async def test_restore_unpaid_cash_booking_rejects_transfer_mode() -> None:
+    with pytest.raises(BookingError) as exc:
+        await booking_restore.restore_booking(
+            _db(_booking(payment_method="cash_on_pickup")),
+            7,
+            mode="transfer",
+            settings=SETTINGS,
+        )
+    assert "chuyển khoản" in exc.value.message
+
+
+@pytest.mark.asyncio
 async def test_restore_needs_free_seats() -> None:
     with pytest.raises(BookingError) as exc:
         await booking_restore.restore_booking(

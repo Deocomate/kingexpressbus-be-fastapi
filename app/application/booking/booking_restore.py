@@ -1,4 +1,4 @@
-"""Bring a cancelled booking back as "held" (confirmed, still unpaid).
+"""Bring a cancelled booking back as "held" (confirmed).
 
 Typical case: the bank-transfer deadline passed and the booking was
 cancelled automatically, then the customer replied. The seat must still be
@@ -8,6 +8,9 @@ free and the trip not yet gone.
 - ``transfer``: keep waiting for the bank transfer, with a fresh deadline
   (same rule as a new confirmation, counted from now) — the expiry sweep applies again.
 - ``cash``: switch to pay at the office / on board — no deadline.
+
+A booking already marked paid ignores ``mode``: nothing is left to collect, and
+``payment_method`` (what the customer chose) may differ from how they paid.
 """
 
 from __future__ import annotations
@@ -97,10 +100,16 @@ async def restore_booking(
             f"Không đủ chỗ: vé cần {booking.quantity} chỗ, chuyến chỉ còn {left}"
         )
 
-    if mode == "cash":
+    paid = booking.payment_status == "paid"
+    if paid:
+        note = "đã thanh toán"
+    elif mode == "cash":
         booking.payment_method = "cash_on_pickup"
+        note = "thu tiền tại nhà xe"
     elif booking.payment_method != "online_banking":
         raise BookingError("Vé này không thanh toán bằng chuyển khoản")
+    else:
+        note = "chờ chuyển khoản"
 
     booking.status = "confirmed"
     booking.confirmed_at = now
@@ -108,16 +117,11 @@ async def restore_booking(
     await payment_expiry.assign_payment_deadline(db, booking, settings)
     booking.notes = notes.append_note(
         booking.notes,
-        NOTE_RESTORED_PREFIX
-        + (
-            "Admin khôi phục vé — giữ chỗ, chờ chuyển khoản"
-            if mode == "transfer"
-            else "Admin khôi phục vé — giữ chỗ, thu tiền tại nhà xe"
-        ),
+        f"{NOTE_RESTORED_PREFIX}Admin khôi phục vé — giữ chỗ, {note}",
     )
 
     email_action: EmailAction
-    if booking.payment_status == "paid":
+    if paid:
         email_action = "approval"
     elif booking.payment_method == "online_banking":
         email_action = "payment_request"
