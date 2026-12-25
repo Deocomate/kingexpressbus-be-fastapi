@@ -17,8 +17,11 @@ class WebProfileOut(BaseModel):
     email: str | None = None
     phone: str | None = None
     hotline: str | None = None
+    # Each number is null while staff hide it.
     whatsapp: str | None = None
-    whatsapp_2: str | None = None  # null while switched off
+    whatsapp_status: str = "online"
+    whatsapp_2: str | None = None
+    whatsapp_2_status: str = "online"
     address: str | None = None
     facebook_url: str | None = None
     zalo_url: str | None = None

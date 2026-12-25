@@ -175,7 +175,9 @@ async def prepare_mail_details(
         "web_email": profile.email if profile else "",
         "web_address": profile.address if profile else "",
         "zalo_url": profile.zalo_url if profile else "",
-        "web_whatsapp": profile.whatsapp if profile else "",
+        "web_whatsapp": (
+            (profile.visible_whatsapp or profile.visible_whatsapp_2) if profile else ""
+        ),
         "logo_url": absolute_url(logo_raw, website_url),
         "website_url": website_url,
         "copyright_year": _copyright_year(settings),

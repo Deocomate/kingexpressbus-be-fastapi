@@ -1,6 +1,10 @@
 """Admin schemas: web profile, menus."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+WhatsAppStatus = Literal["online", "offline", "hidden"]
 
 
 class WebProfileWrite(BaseModel):
@@ -16,7 +20,8 @@ class WebProfileWrite(BaseModel):
     hotline: str | None = None
     whatsapp: str | None = None
     whatsapp_2: str | None = Field(default=None, max_length=64)
-    whatsapp_2_enabled: bool | None = None
+    whatsapp_status: WhatsAppStatus = "online"
+    whatsapp_2_status: WhatsAppStatus = "online"
     address: str | None = None
     facebook_url: str | None = None
     zalo_url: str | None = None
@@ -30,7 +35,6 @@ class WebProfileAdminOut(WebProfileWrite):
     profile_name: str
     is_default: bool
     online_payment_enabled: bool = True
-    whatsapp_2_enabled: bool = False
 
     model_config = {"from_attributes": True}
 

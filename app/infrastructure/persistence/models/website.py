@@ -1,7 +1,7 @@
 """Website profile and menu models."""
 
 
-from sqlalchemy import BigInteger, Boolean, Integer, String, false
+from sqlalchemy import BigInteger, Boolean, Integer, String
 from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,10 +23,13 @@ class WebProfile(Base, TimestampMixin):
     phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     hotline: Mapped[str | None] = mapped_column(String(64), nullable=True)
     whatsapp: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Shown next to the first number only while the switch is on.
     whatsapp_2: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    whatsapp_2_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false()
+    # Set by staff: online | offline (still shown) | hidden (not shown).
+    whatsapp_status: Mapped[str] = mapped_column(
+        String(16), default="online", server_default="online"
+    )
+    whatsapp_2_status: Mapped[str] = mapped_column(
+        String(16), default="online", server_default="online"
     )
     address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     facebook_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
@@ -34,6 +37,14 @@ class WebProfile(Base, TimestampMixin):
     map_embedded: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
     policy_content: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
     introduction_content: Mapped[str | None] = mapped_column(LONGTEXT, nullable=True)
+
+    @property
+    def visible_whatsapp(self) -> str | None:
+        return self.whatsapp if self.whatsapp_status != "hidden" else None
+
+    @property
+    def visible_whatsapp_2(self) -> str | None:
+        return self.whatsapp_2 if self.whatsapp_2_status != "hidden" else None
 
 
 class Menu(Base, TimestampMixin):

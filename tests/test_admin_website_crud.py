@@ -58,23 +58,29 @@ async def test_web_profile_online_payment_enabled_toggle(admin_client) -> None:
     assert r.json()["online_payment_enabled"] is True
 
 
-async def test_second_whatsapp_is_public_only_while_switched_on(admin_client) -> None:
+async def test_whatsapp_status_per_number(admin_client) -> None:
     profile = (await admin_client.get("/api/v1/admin/web-profiles")).json()[0]
     path = f"/api/v1/admin/web-profiles/{profile['id']}"
-    number = "+84924300366"
+    numbers = {"whatsapp": "+84865095066", "whatsapp_2": "+84924300366"}
+    assert (await admin_client.put(path, json=numbers)).status_code == 200
 
-    for enabled in (True, False):
-        r = await admin_client.put(
-            path, json={"whatsapp_2": number, "whatsapp_2_enabled": enabled}
-        )
-        assert r.status_code == 200, r.text
-        # The number itself is kept, so it can be switched back on.
-        assert r.json()["whatsapp_2"] == number
-        assert r.json()["whatsapp_2_enabled"] is enabled
-        assert r.json()["whatsapp"] == profile["whatsapp"]
+    for field, other in (("whatsapp", "whatsapp_2"), ("whatsapp_2", "whatsapp")):
+        for status in ("offline", "hidden", "online"):
+            r = await admin_client.put(path, json={f"{field}_status": status})
+            assert r.status_code == 200, r.text
+            # A hidden number is kept, so it can be shown again.
+            assert r.json()[field] == numbers[field]
+            assert r.json()[f"{field}_status"] == status
 
-        public = (await admin_client.get("/api/v1/public/web-profile")).json()
-        assert public["whatsapp_2"] == (number if enabled else None)
+            public = (await admin_client.get("/api/v1/public/web-profile")).json()
+            assert public[field] == (None if status == "hidden" else numbers[field])
+            assert public[f"{field}_status"] == status
+            assert public[other] == numbers[other]
+            assert public[f"{other}_status"] == "online"
+
+    for bad in ("away", None):
+        r = await admin_client.put(path, json={"whatsapp_status": bad})
+        assert r.status_code == 422
 
 
 async def test_web_profile_get_missing_404(admin_client) -> None:
