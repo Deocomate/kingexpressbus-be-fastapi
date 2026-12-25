@@ -23,6 +23,7 @@ from app.infrastructure.persistence.session import AsyncSessionLocal
 from app.presentation.api.v1.admin.bookings import bookings_write
 
 URL = "/api/v1/admin/bookings"
+MAP_URL = "https://maps.app.goo.gl/quick-test"
 
 
 @pytest_asyncio.fixture
@@ -43,7 +44,7 @@ async def body():
         )
         db.add_all([d1, d2, route])
         await db.flush()
-        up = Stop(district_id=d1.id, name="Office A", address="1 A St")
+        up = Stop(district_id=d1.id, name="Office A", address="1 A St", map_url=MAP_URL)
         down = Stop(district_id=d2.id, name="Station B", address="2 B St")
         trip = Trip(
             bus_id=bus.id, route_id=route.id, start_time=time(21, 30), end_time=time(5, 0),
@@ -103,6 +104,7 @@ async def test_quick_ticket_is_confirmed_paid_and_printable(
     assert out["trip_start_time"] == "21:30:00"
     assert (out["route_from"], out["route_to"]) == ("Quick A", "Quick B")
     assert (out["pickup_stop_name"], out["dropoff_stop_name"]) == ("Office A", "Station B")
+    assert out["pickup_map_url"] == MAP_URL
     assert mails == []
 
 

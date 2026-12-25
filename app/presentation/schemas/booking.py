@@ -81,6 +81,7 @@ class AdminBookingOut(BookingOut):
     route_to: str | None = None
     bus_name: str | None = None
     pickup_stop_name: str | None = None
+    pickup_map_url: str | None = None
     dropoff_stop_name: str | None = None
     paid_amount: int | None = None
     paid_via: str | None = None

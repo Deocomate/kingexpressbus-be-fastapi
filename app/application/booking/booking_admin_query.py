@@ -172,11 +172,12 @@ async def attach_trip_details(db: AsyncSession, bookings: list[Booking]) -> None
         for sid in (b.pickup_stop_id, b.dropoff_stop_id)
         if sid is not None
     }
-    stop_names: dict[int, str] = {}
+    stops: dict[int, tuple[str, str | None]] = {}
     if stop_ids:
-        stop_names = dict(
-            (await db.execute(select(Stop.id, Stop.name).where(Stop.id.in_(stop_ids)))).all()
+        stop_rows = await db.execute(
+            select(Stop.id, Stop.name, Stop.map_url).where(Stop.id.in_(stop_ids))
         )
+        stops = {row[0]: (row[1], row[2]) for row in stop_rows.all()}
 
     for booking in bookings:
         start_time, route_name, from_name, to_name, bus_name = trips.get(
@@ -187,8 +188,10 @@ async def attach_trip_details(db: AsyncSession, bookings: list[Booking]) -> None
         booking.route_from = from_name
         booking.route_to = to_name
         booking.bus_name = bus_name
-        booking.pickup_stop_name = stop_names.get(booking.pickup_stop_id)
-        booking.dropoff_stop_name = stop_names.get(booking.dropoff_stop_id)
+        booking.pickup_stop_name, booking.pickup_map_url = stops.get(
+            booking.pickup_stop_id, (None, None)
+        )
+        booking.dropoff_stop_name = stops.get(booking.dropoff_stop_id, (None, None))[0]
 
 
 async def count_bookings_by_status(
