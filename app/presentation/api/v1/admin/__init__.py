@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.presentation.api.v1.admin import (
+    ai_prompt,
     bookings,
     fleet,
     hotels_admin,
@@ -27,6 +28,7 @@ admin_router.include_router(website.router)
 admin_router.include_router(bookings.router)
 admin_router.include_router(message_templates.router)
 admin_router.include_router(whatsapp.router)
+admin_router.include_router(ai_prompt.router)
 admin_router.include_router(hotels_admin.router)
 admin_router.include_router(tours_admin.router)
 admin_router.include_router(meta.router)

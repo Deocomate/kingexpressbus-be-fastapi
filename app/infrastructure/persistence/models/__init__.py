@@ -1,5 +1,6 @@
 """Import all models so Alembic / metadata see every table."""
 
+from app.infrastructure.persistence.models.ai_prompt import AiPromptSettings
 from app.infrastructure.persistence.models.booking import Booking
 from app.infrastructure.persistence.models.fleet import Bus, BusService, bus_bus_service
 from app.infrastructure.persistence.models.hotel import Hotel, HotelBooking, HotelRoom
@@ -31,6 +32,7 @@ from app.infrastructure.persistence.models.whatsapp import (
 )
 
 __all__ = [
+    "AiPromptSettings",
     "Booking",
     "Bus",
     "BusService",
