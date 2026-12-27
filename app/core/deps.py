@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.auth import admin_devices
 from app.core.config import Settings, get_settings
 from app.core.security import decode_access_token
 from app.infrastructure.persistence.models import User
@@ -27,6 +28,12 @@ def _origin_allowed(origin_or_referer: str | None, allowlist: list[str]) -> bool
     return origin in allowlist
 
 
+def bearer_token(request: Request) -> str | None:
+    """Token of the admin Android app, from `Authorization: Bearer ...`."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" and token.strip() else None
+
+
 async def require_same_origin(
     request: Request,
     settings: AppSettings,
@@ -38,6 +45,10 @@ async def require_same_origin(
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
     if settings.cors_allows_all:
+        return
+    # CSRF needs a credential the browser attaches by itself. With a bearer
+    # token the cookie is ignored (get_current_user_optional), so none is.
+    if bearer_token(request):
         return
     allowlist = settings.cors_origin_list
     origin = request.headers.get("origin")
@@ -55,6 +66,9 @@ async def get_current_user_optional(
     db: DbSession,
     settings: AppSettings,
 ) -> User | None:
+    device_token = bearer_token(request)
+    if device_token:
+        return await admin_devices.authenticate(db, device_token)
     token = request.cookies.get(settings.cookie_name)
     if not token:
         return None

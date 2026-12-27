@@ -1,6 +1,8 @@
 """Auth request/response schemas."""
 
-from pydantic import BaseModel, EmailStr, Field
+from datetime import UTC, datetime
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -52,3 +54,26 @@ class UserOut(BaseModel):
 
 class MessageOut(BaseModel):
     message: str
+
+
+class DeviceLoginRequest(LoginRequest):
+    device_name: str = Field(min_length=1, max_length=120)
+
+
+class DeviceLoginOut(BaseModel):
+    token: str
+    user: UserOut
+
+
+class DeviceOut(BaseModel):
+    id: int
+    name: str
+    created_at: datetime
+    last_used_at: datetime
+    is_current: bool
+
+    @field_validator("created_at", "last_used_at")
+    @classmethod
+    def _naive_utc(cls, value: datetime) -> datetime:
+        # Stored as naive UTC; mark it so clients show local time.
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value

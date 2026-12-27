@@ -19,13 +19,19 @@ async def cancel_booking(
 ) -> BookingResult:
     booking = (
         await db.execute(
-            select(Booking).where(Booking.id == booking_id).with_for_update()
+            select(Booking)
+            .where(Booking.id == booking_id)
+            .with_for_update()
+            # The caller may have loaded the row before waiting for the lock.
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if booking is None:
         raise BookingError("Booking not found", status_code=404)
     if booking.status == "cancelled":
         raise BookingError("Booking is already cancelled")
+    if booking.status == "completed":
+        raise BookingError("Cannot cancel a completed booking")
 
     existing = booking.notes or ""
     booking.status = "cancelled"

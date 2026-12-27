@@ -1,5 +1,6 @@
 """Import all models so Alembic / metadata see every table."""
 
+from app.infrastructure.persistence.models.admin_device import AdminDevice
 from app.infrastructure.persistence.models.ai_prompt import AiPromptSettings
 from app.infrastructure.persistence.models.assistant import (
     AssistantAction,
@@ -39,6 +40,7 @@ from app.infrastructure.persistence.models.whatsapp import (
 )
 
 __all__ = [
+    "AdminDevice",
     "AiPromptSettings",
     "AssistantAction",
     "AssistantMessage",

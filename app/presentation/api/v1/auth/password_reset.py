@@ -11,6 +11,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 
+from app.application.auth import admin_devices
 from app.core.config import Settings
 from app.core.deps import AppSettings, DbSession, require_same_origin
 from app.core.rate_limit import client_ip, rate_limiter
@@ -130,5 +131,6 @@ async def reset_password(
     if user.email_verified_at is None:
         user.email_verified_at = datetime.now(UTC).replace(tzinfo=None)
     await db.delete(row)
+    await admin_devices.revoke_all(db, user.id)
     await db.commit()
     return MessageOut(message="Password updated")

@@ -23,15 +23,27 @@ async def update_booking_status(
     status: str,
     *,
     notes_text: str | None = None,
+    only_from: str | None = None,
     settings: Settings | None = None,
 ) -> BookingResult:
+    """``only_from``: refuse unless the booking still has this status once locked,
+    so two admins pressing the same button do not both email the customer.
+    """
     booking = (
         await db.execute(
-            select(Booking).where(Booking.id == booking_id).with_for_update()
+            select(Booking)
+            .where(Booking.id == booking_id)
+            .with_for_update()
+            # The caller may have loaded the row before waiting for the lock.
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if booking is None:
         raise BookingError("Booking not found", status_code=404)
+    if only_from is not None and booking.status != only_from:
+        raise BookingError(
+            "Another admin has already changed this booking", status_code=409
+        )
 
     email_action: EmailAction = None
     is_pending_to_confirmed = status == "confirmed" and booking.status == "pending"
