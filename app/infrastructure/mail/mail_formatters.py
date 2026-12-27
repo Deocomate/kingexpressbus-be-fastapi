@@ -12,6 +12,7 @@ _PAYMENT_LABELS = {
     # paid_via: how the money was actually collected.
     "bank_transfer": "Chuyển khoản ngân hàng / Bank transfer",
     "cash": "Tiền mặt / Cash",
+    "partner_office": "Thu tại văn phòng / Paid at office",
 }
 
 

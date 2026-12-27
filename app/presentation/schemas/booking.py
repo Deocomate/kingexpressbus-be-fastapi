@@ -192,7 +192,8 @@ class BookingStatusUpdateIn(BaseModel):
     notes: str | None = None
 
 
-PaidVia = Literal["cash", "bank_transfer"]
+# partner_office: another office collected it on our behalf; we do not hold the money.
+PaidVia = Literal["cash", "bank_transfer", "partner_office"]
 
 
 class BookingPaymentUpdateIn(BaseModel):

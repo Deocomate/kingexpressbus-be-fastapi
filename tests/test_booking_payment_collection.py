@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.application.booking import booking_payment
 from app.application.booking.booking_shared import BookingError
+from app.infrastructure.mail.mail_formatters import payment_method_label
 from app.main import app
 from app.presentation.schemas.booking import BookingPaymentUpdateIn
 
@@ -101,6 +102,20 @@ async def test_missing_booking_404() -> None:
             _db_with(None), 7, payment_status="paid"
         )
     assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_collected_by_another_office_keeps_note() -> None:
+    body = BookingPaymentUpdateIn(
+        payment_status="paid", paid_via="partner_office", payment_note="VP Sa Pa thu hộ"
+    )
+    booking = _booking()
+    await booking_payment.update_booking_payment(
+        _db_with(booking), 7, **body.model_dump()
+    )
+    assert booking.paid_via == "partner_office"
+    assert booking.payment_note == "VP Sa Pa thu hộ"
+    assert payment_method_label(booking.paid_via) == "Thu tại văn phòng / Paid at office"
 
 
 def test_schema_rejects_negative_amount_and_bad_via() -> None:
