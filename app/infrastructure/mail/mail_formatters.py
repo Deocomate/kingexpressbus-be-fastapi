@@ -71,12 +71,12 @@ def format_pickup_info(
         return f"Đón tại khách sạn: {hotel_address}"
     name = (pickup_name or "").strip()
     address = (pickup_address or "").strip()
-    if name and address:
+    if name and address and not address.startswith(name):
         return f"{name} - {address}"
-    if name:
-        return name
     if address:
         return address
+    if name:
+        return name
     if hotel_address:
         return f"Đón tại khách sạn: {hotel_address}"
     return ""
