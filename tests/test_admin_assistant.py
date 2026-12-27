@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta
@@ -41,17 +42,22 @@ class FakeModel:
     def will(self, *replies) -> None:
         self.replies += replies
 
-    async def chat(self, messages, tools) -> LlmReply:
+    async def chat(self, messages, tools, on_delta=None) -> LlmReply:
+        on_delta("thinking", "Để xem ")
+        on_delta("thinking", "nào")
         self.seen.append(json.loads(json.dumps(messages)))
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
         if isinstance(reply, str):
+            on_delta("text", reply)
             return LlmReply(text=reply, model="fake", cost_usd=0.001, prompt_tokens=100)
         calls = [
             {"id": f"c{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
             for i, (n, a) in enumerate(reply)
         ]
+        for name, _ in reply:
+            on_delta("tool", name)
         return LlmReply(text="", tool_calls=calls, model="fake", cost_usd=0.001, prompt_tokens=100)
 
 
@@ -409,6 +415,82 @@ async def test_openrouter_setup(admin_client, model, monkeypatch) -> None:
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "")
     assert "Chưa có khóa" in (await say(admin_client, "khoá"))["body"]
     assert model.seen == []
+
+
+async def stream(client, text: str) -> list[dict]:
+    res = await client.post(f"{URL}/chat/stream", json={"message": text})
+    assert res.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(line[6:]) for line in res.text.split("\n\n") if line]
+
+
+async def test_steps_are_streamed_and_kept(admin_client, model, trips) -> None:
+    model.will([close(AB, 1, times=["22:00"], last_step=False)], "Đã khoá xong chuyến 22:00.")
+    events = await stream(admin_client, "khoá 22h mai")
+    assert events[0]["type"] == "start" and events[-1]["type"] == "done"
+    assert [e["text"] for e in events if e["type"] == "thinking"][:2] == ["Để xem ", "nào"]
+    assert [e["text"] for e in events if e["type"] == "text"] == ["Đã khoá xong chuyến 22:00."]
+
+    # Each step is first seen running, and is sent again when it ends.
+    shown = [(s["step"]["label"], s["step"]["status"]) for s in events if s["type"] == "step"]
+    assert shown[0] == ("Đọc dữ liệu", "running")
+    assert ("Khoá chuyến", "running") in shown and shown[-1] == ("Suy nghĩ tiếp", "done")
+
+    answer = events[-1]["chat"]["messages"][-1]
+    assert [(s["label"], s["note"]) for s in answer["steps"][1:]] == [
+        ("Suy nghĩ", "1 việc"), ("Khoá chuyến", "Đã làm"), ("Suy nghĩ tiếp", "Trả lời"),
+    ]  # fmt: skip
+    lines = [line["text"] for line in answer["steps"][2]["lines"]]
+    assert lines[0].startswith("Yêu cầu: tuyến Bot A - Bot B, giờ 22:00, ngày ")
+    assert lines[1:2] + lines[-1:] == ["Tìm thấy 1 chuyến, 1 tuyến", "Đã ghi vào hệ thống"]
+    assert answer["steps"][1]["thinking"] == "Để xem nào"
+    assert answer["duration_ms"] >= 0 and answer["running"] is False
+    again = (await admin_client.get(f"{URL}/chat")).json()
+    assert again["messages"][-1]["steps"] == answer["steps"]
+
+
+async def test_a_rejected_claim_is_never_streamed(admin_client, model, trips) -> None:
+    model.will("Đã khoá rồi.", "Đã khoá rồi.")
+    events = await stream(admin_client, "khoá")
+    assert [e for e in events if e["type"] == "text"] == []
+    steps = events[-1]["chat"]["messages"][-1]["steps"]
+    assert [(s["status"], s["note"]) for s in steps[1:]] == [("error", "Làm lại")] * 2
+
+
+async def test_a_closed_page_does_not_stop_the_work(admin_client, model, trips) -> None:
+    from app.presentation.api.v1.admin import assistant as api
+
+    release = asyncio.Event()
+    answer = model.chat
+
+    async def slow(messages, tools, on_delta=None):
+        await release.wait()
+        return await answer(messages, tools, on_delta)
+
+    model.chat = slow
+    model.will([close(AB, 1)])
+    turn = api.turn_events(get_settings(), user_id=1, text="khoá", new_session=False)
+    assert (await anext(turn))["type"] == "start"
+    await turn.aclose()  # the browser is gone
+    while not any(s["label"] == "Suy nghĩ" for s in (await last(admin_client))["steps"]):
+        await asyncio.sleep(0.02)
+    assert (await last(admin_client))["running"] is True
+    release.set()
+    await asyncio.gather(*api._turns)
+    done = await last(admin_client)
+    assert (done["running"], done["actions"][0]["status"]) == (False, "applied")
+
+
+async def last(client) -> dict:
+    return (await client.get(f"{URL}/chat")).json()["messages"][-1]
+
+
+async def test_a_crash_is_reported_as_finished(admin_client, model, trips) -> None:
+    model.will(RuntimeError("boom"))
+    events = await stream(admin_client, "khoá")
+    assert events[-1]["type"] == "error"
+    answer = await last(admin_client)
+    assert answer["is_error"] and not answer["running"]
+    assert answer["steps"][-1]["status"] == "error"
 
 
 async def test_daily_budget(admin_client, model, trips) -> None:

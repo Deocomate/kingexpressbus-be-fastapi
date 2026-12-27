@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.assistant import actions, setup
 from app.application.assistant.prompt import system_prompt
 from app.application.assistant.scope import AssistantError, fold
-from app.application.assistant.tools import TOOLS, AssistantTools, TurnState
+from app.application.assistant.tools import LABELS, TOOLS, AssistantTools, TurnState
+from app.application.assistant.trace import Emit, Step, Trace
 from app.application.whatsapp.common import utcnow
 from app.core.config import Settings
 from app.infrastructure.llm.openrouter import ChatModel, LlmError, LlmReply, OpenRouterModel
@@ -40,6 +41,7 @@ MAX_CALLS_PER_REPLY = 8
 # Together with one model timeout this stays under the 100 s limit of Cloudflare.
 MAX_SECONDS = 50
 PENDING_FOR = timedelta(minutes=30)
+RUNNING_FOR = timedelta(minutes=2)
 
 _CONFIRM = {
     "ok", "oke", "okay", "okie", "dong y", "xac nhan", "lam di", "duyet", "co", "u", "uh",
@@ -249,12 +251,55 @@ async def _run_tools(
     return may_end, error
 
 
+def _count(value: int) -> str:
+    return f"{value:,}".replace(",", ".")
+
+
+async def _ask(
+    model: ChatModel,
+    messages: list[dict[str, Any]],
+    answer: AssistantMessage,
+    trace: Trace,
+    step: Step,
+    *,
+    show_text: bool,
+) -> LlmReply:
+    """One model call, shown while it runs and added to the cost of the answer."""
+
+    def on_delta(kind: str, piece: str) -> None:
+        if kind == "thinking":
+            step.think(piece)
+        elif kind == "tool":
+            step.log(f"Chọn việc: {LABELS.get(piece, piece)}")
+        elif show_text:
+            trace.emit({"type": "text", "text": piece})
+
+    try:
+        reply = await model.chat(messages, TOOLS, on_delta=on_delta)
+    except LlmError as exc:
+        step.log(error_text(exc))
+        step.end("Không gọi được", ok=False)
+        raise
+    answer.model = reply.model
+    answer.prompt_tokens += reply.prompt_tokens
+    answer.cached_tokens += reply.cached_tokens
+    answer.completion_tokens += reply.completion_tokens
+    answer.cost_usd = Decimal(str(round(float(answer.cost_usd) + reply.cost_usd, 6)))
+    step.log(
+        f"Đọc {_count(reply.prompt_tokens)} token ({_count(reply.cached_tokens)} từ bộ nhớ đệm), "
+        f"viết {_count(reply.completion_tokens)} token"
+    )
+    return reply
+
+
 async def _model_turn(
     db: AsyncSession,
     model: ChatModel,
     tools: AssistantTools,
     messages: list[dict[str, Any]],
     answer: AssistantMessage,
+    trace: Trace,
+    model_name: str,
 ) -> str:
     """The text of the answer. Raises LlmError or AssistantError."""
     started = time.monotonic()
@@ -263,22 +308,25 @@ async def _model_turn(
     for _ in range(MAX_MODEL_CALLS):
         if time.monotonic() - started > MAX_SECONDS:
             break
+        step = trace.step("think", "Suy nghĩ tiếp" if used_tools or corrected else "Suy nghĩ")
+        step.log(f"Đã gửi tới {model_name}, đang chờ trả lời")
+        answer.steps = trace.dump()
         await db.commit()  # keeps finished steps; no connection waits for the model
-        reply = await model.chat(messages, TOOLS)
-        answer.model = reply.model
-        answer.prompt_tokens += reply.prompt_tokens
-        answer.cached_tokens += reply.cached_tokens
-        answer.completion_tokens += reply.completion_tokens
-        answer.cost_usd = Decimal(str(round(float(answer.cost_usd) + reply.cost_usd, 6)))
+        # Before any tool ran, a text still has to pass the check below.
+        reply = await _ask(model, messages, answer, trace, step, show_text=used_tools)
         if reply.tool_calls:
             used_tools = True
+            step.end(f"{len(reply.tool_calls)} việc")
             may_end, error = await _run_tools(tools, reply, messages)
             if may_end:
                 return _closing_text(tools.state)
             continue
         text = reply.text.strip()
         if text and (used_tools or not _CLAIM.search(text)):
+            step.end("Trả lời")
             return text
+        step.log("Câu trả lời nói đã làm nhưng chưa có việc nào chạy, nên không dùng")
+        step.end("Làm lại", ok=False)
         if corrected:
             break
         corrected = True
@@ -295,19 +343,30 @@ async def _model_turn(
     raise AssistantError(error or "Tôi chưa làm được yêu cầu này. Hãy ghi rõ tuyến, giờ và ngày.")
 
 
-async def _shortcut(db: AsyncSession, text: str, past: list[AssistantMessage]) -> str | None:
+async def _shortcut(
+    db: AsyncSession, text: str, past: list[AssistantMessage], trace: Trace
+) -> str | None:
     """Answers that need no model: confirm, cancel or undo the last change."""
     word = fold(text)
     if word in _UNDO and past:
-        return "Đã hoàn tác: " + "; ".join(await undo_last(db, past[0].session_id)) + "."
+        step = trace.step("tool", "Hoàn tác")
+        undone = await undo_last(db, past[0].session_id)
+        for summary in undone:
+            step.log(f"Đã trả lại: {summary}")
+        step.end("Xong")
+        return f"Đã hoàn tác: {'; '.join(undone)}."
     if word not in _CONFIRM | _CANCEL or not past:
         return None
     rows = (await actions_of(db, [past[-1].id])).get(past[-1].id, [])
     waiting = [a.id for a in rows if visible_status(a) == "pending"]
     if not waiting:
         return None
-    step, lead = (confirm, "Đã làm") if word in _CONFIRM else (cancel, "Không làm nữa")
-    done = [(await step(db, i)).summary for i in waiting]
+    decide, lead = (confirm, "Đã làm") if word in _CONFIRM else (cancel, "Không làm nữa")
+    step = trace.step("tool", "Thực hiện" if decide is confirm else "Huỷ yêu cầu")
+    done = [(await decide(db, i)).summary for i in waiting]
+    for summary in done:
+        step.log(summary)
+    step.end("Đã làm" if decide is confirm else "Chưa thay đổi gì")
     return f"{lead}: {'; '.join(done)}."
 
 
@@ -334,11 +393,13 @@ async def _answer(
     past: list[AssistantMessage],
     text: str,
     answer: AssistantMessage,
+    trace: Trace,
 ) -> str:
     async with db.begin_nested():
-        quick = await _shortcut(db, text, past)
+        quick = await _shortcut(db, text, past, trace)
     if quick is not None:
         return quick
+    step = trace.step("read", "Đọc dữ liệu")
     row = await setup.get_row(db)
     if setup.key_source(settings, row) == "none":
         raise AssistantError("Chưa có khóa OpenRouter. Vào Cài đặt trợ lý để nhập.")
@@ -359,15 +420,24 @@ async def _answer(
         text=text,
         confirm_mode=row.confirm_mode,
         undo_last=undo_in_chat,
+        trace=trace,
     )
+    catalog = await tools.catalog()
     messages = [
-        {"role": "system", "content": system_prompt(await tools.catalog(), tools.today)},
+        {"role": "system", "content": system_prompt(catalog, tools.today)},
         *build_history(past, await actions_of(db, [m.id for m in past])),
         {"role": "user", "content": text},
     ]
-    model = make_model(setup.model_settings(settings, row), f"keb-assistant-{session.id}")
+    step.log(f"{len(catalog.trips)} chuyến đang chạy trên {len(catalog.route_sizes)} tuyến")
+    if past:
+        step.log(f"{min(len(past), HISTORY_MESSAGES)} tin gần nhất của phiên này")
+    step.end(f"{len(catalog.trips)} chuyến")
+    chosen = setup.model_settings(settings, row)
+    model = make_model(chosen, f"keb-assistant-{session.id}")
     try:
-        body = await _model_turn(db, model, tools, messages, answer)
+        body = await _model_turn(
+            db, model, tools, messages, answer, trace, chosen.openrouter_model
+        )
     except LlmError as exc:
         if not (tools.state.actions or tools.state.undone):
             raise AssistantError(error_text(exc)) from exc
@@ -394,8 +464,13 @@ async def chat(
     user_id: int,
     text: str,
     new_session: bool = False,
+    emit: Emit | None = None,
 ) -> AssistantSession:
-    """Store the message, act on it and store the answer. Commits."""
+    """Store the message, act on it and store the answer. Commits.
+
+    `emit` receives every step while it happens, see trace.py.
+    """
+    trace = Trace(emit)
     session = None if new_session else await current_session(db, user_id)
     if session is None:
         session = AssistantSession(user_id=user_id, turns=0)
@@ -404,7 +479,8 @@ async def chat(
     past = await session_messages(db, session.id)
     session.turns += 1
     session.last_at = utcnow()
-    db.add(AssistantMessage(session_id=session.id, role="user", body=text))
+    question = AssistantMessage(session_id=session.id, role="user", body=text)
+    db.add(question)
     await db.flush()
     # Stored first: every change is logged against it in the transaction that makes it.
     answer = AssistantMessage(
@@ -418,10 +494,40 @@ async def chat(
     )
     db.add(answer)
     await db.commit()
+    trace.emit({"type": "start", "question_id": question.id})
+    answer_id = answer.id
     try:
-        answer.body = await _answer(db, settings, session, past, text, answer)
+        answer.body = await _answer(db, settings, session, past, text, answer, trace)
     except AssistantError as exc:
         answer.body, answer.is_error = str(exc), True
+    except Exception:
+        # Without an end the page would show it as still running.
+        await db.rollback()
+        trace.stop()
+        await db.execute(
+            update(AssistantMessage)
+            .where(AssistantMessage.id == answer_id)
+            .values(
+                body="Có lỗi khi xử lý. Kiểm tra Nhật ký thao tác rồi nhắn lại.",
+                is_error=True,
+                steps=trace.dump(),
+                duration_ms=trace.elapsed(),
+            )
+        )
+        await db.commit()
+        raise
+    trace.stop()
+    answer.steps, answer.duration_ms = trace.dump(), trace.elapsed()
     session.last_at = utcnow()
     await db.commit()
     return session
+
+
+def is_running(m: AssistantMessage) -> bool:
+    """Still being answered; a restart of the server can leave one unfinished."""
+    return (
+        m.role == "assistant"
+        and m.duration_ms is None
+        and not m.body
+        and utcnow() - m.created_at < RUNNING_FOR
+    )

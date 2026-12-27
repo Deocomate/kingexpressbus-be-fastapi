@@ -37,19 +37,18 @@ def _saved_key(settings: Settings, row: AssistantSettings) -> str:
 
 
 async def get_row(db: AsyncSession) -> AssistantSettings:
-    row = await db.get(AssistantSettings, 1, populate_existing=True)
-    if row is None:
-        row = AssistantSettings(
-            id=1,
-            api_key_encrypted="",
-            model="",
-            fallback_model="",
-            daily_budget_usd=DEFAULT_BUDGET_USD,
-            confirm_mode="smart",
-        )
-        db.add(row)
-        await db.flush()
-    return row
+    """The saved settings, or defaults that are only stored once somebody saves them.
+
+    Reading must not insert: two requests at once would both try to.
+    """
+    return await db.get(AssistantSettings, 1, populate_existing=True) or AssistantSettings(
+        id=1,
+        api_key_encrypted="",
+        model="",
+        fallback_model="",
+        daily_budget_usd=DEFAULT_BUDGET_USD,
+        confirm_mode="smart",
+    )
 
 
 def key_source(settings: Settings, row: AssistantSettings) -> str:

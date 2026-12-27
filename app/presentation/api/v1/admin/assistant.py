@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import time
+from collections.abc import AsyncIterator
 from datetime import timezone
 from decimal import Decimal
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.application.assistant import agent, setup
 from app.application.assistant.scope import AssistantError
 from app.application.catalog.admin_list import paginate
+from app.core.config import Settings
 from app.core.deps import AppSettings, DbSession
 from app.core.rate_limit import rate_limiter
 from app.infrastructure.llm.openrouter import LlmError
 from app.infrastructure.persistence.models import AssistantAction, AssistantSession, User
+from app.infrastructure.persistence.session import AsyncSessionLocal
 from app.presentation.api.v1.admin.deps import AdminUser, SameOrigin
 from app.presentation.schemas.admin_assistant import (
     ActionOut,
@@ -32,6 +39,11 @@ from app.presentation.schemas.admin_assistant import (
 from app.presentation.schemas.admin_common import Paginated
 
 router = APIRouter(prefix="/admin/assistant", tags=["admin-assistant"])
+
+logger = logging.getLogger(__name__)
+
+# Keeps running turns alive: asyncio itself only holds weak references.
+_turns: set[asyncio.Task] = set()
 
 _MODELS_TTL = 3600
 _models: tuple[float, list[ModelOut]] = (0.0, [])
@@ -90,6 +102,7 @@ async def update_settings(
     row.fallback_model = body.fallback_model.strip()
     row.daily_budget_usd = Decimal(str(round(body.daily_budget_usd, 2)))
     row.confirm_mode = body.confirm_mode
+    db.add(row)
     await db.commit()
     return await _settings_out(db, settings)
 
@@ -197,6 +210,9 @@ async def _chat_out(
                 is_error=m.is_error,
                 tables=m.tables or [],
                 actions=[_action_out(a) for a in done.get(m.id, [])],
+                steps=m.steps or [],
+                duration_ms=m.duration_ms,
+                running=agent.is_running(m),
                 created_at=m.created_at.replace(tzinfo=timezone.utc),
             )
             for m in rows
@@ -213,18 +229,77 @@ async def read_chat(db: DbSession, settings: AppSettings, user: AdminUser) -> Ch
     return await _chat_out(db, settings, await agent.current_session(db, user.id))
 
 
-@router.post("/chat", response_model=ChatOut)
-async def send_message(
-    body: ChatIn, db: DbSession, settings: AppSettings, user: AdminUser, __: SameOrigin
-) -> ChatOut:
+def _checked_text(body: ChatIn, user: User) -> str:
     rate_limiter.hit(f"assistant:{user.id}", limit=20)
     text = body.message.strip()
     if not text:
         raise HTTPException(422, detail="Tin nhắn trống.")
+    return text
+
+
+@router.post("/chat", response_model=ChatOut)
+async def send_message(
+    body: ChatIn, db: DbSession, settings: AppSettings, user: AdminUser, __: SameOrigin
+) -> ChatOut:
+    text = _checked_text(body, user)
     session = await agent.chat(
         db, settings, user_id=user.id, text=text, new_session=body.new_session
     )
     return await _chat_out(db, settings, session)
+
+
+async def turn_events(
+    settings: Settings, *, user_id: int, text: str, new_session: bool
+) -> AsyncIterator[dict]:
+    """Runs one turn in its own task, so a closed page never stops it half way."""
+    events: asyncio.Queue[dict | None] = asyncio.Queue()
+
+    async def run() -> None:
+        try:
+            async with AsyncSessionLocal() as db:
+                session = await agent.chat(
+                    db,
+                    settings,
+                    user_id=user_id,
+                    text=text,
+                    new_session=new_session,
+                    emit=events.put_nowait,
+                )
+                chat = await _chat_out(db, settings, session)
+            events.put_nowait({"type": "done", "chat": chat.model_dump(mode="json")})
+        except Exception:
+            logger.exception("Assistant turn failed")
+            detail = "Có lỗi khi xử lý. Kiểm tra Nhật ký thao tác rồi nhắn lại."
+            events.put_nowait({"type": "error", "detail": detail})
+        finally:
+            events.put_nowait(None)
+
+    task = asyncio.create_task(run())
+    _turns.add(task)
+    task.add_done_callback(_turns.discard)
+    while (event := await events.get()) is not None:
+        yield event
+
+
+@router.post("/chat/stream")
+async def stream_message(
+    body: ChatIn, db: DbSession, settings: AppSettings, user: AdminUser, __: SameOrigin
+) -> StreamingResponse:
+    """The same turn as POST /chat, with every step sent as it happens."""
+    text = _checked_text(body, user)
+    turn = turn_events(settings, user_id=user.id, text=text, new_session=body.new_session)
+    await db.commit()  # the turn has its own connection; do not hold this one
+
+    async def lines() -> AsyncIterator[str]:
+        async for event in turn:
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        lines(),
+        media_type="text/event-stream",
+        # Without these a proxy may collect the steps and deliver them all at once.
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 # ── Changes ────────────────────────────────────────────────────────────────

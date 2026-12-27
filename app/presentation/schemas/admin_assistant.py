@@ -66,6 +66,9 @@ class MessageOut(BaseModel):
     is_error: bool
     tables: list[dict[str, Any]] = Field(default_factory=list)
     actions: list[ActionOut] = Field(default_factory=list)
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+    duration_ms: int | None = None
+    running: bool = False
     created_at: datetime
 
 

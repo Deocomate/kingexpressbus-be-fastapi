@@ -66,6 +66,10 @@ class AssistantMessage(Base, TimestampMixin):
     is_error: Mapped[bool] = mapped_column(Boolean, default=False)
     # Look-up results, drawn by the page: [{title, rows: [{label, value}], more}]
     tables: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    # What it did to get there, see application/assistant/trace.py.
+    steps: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    # NULL while the answer is being worked on.
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     model: Mapped[str] = mapped_column(String(160), default="")
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cached_tokens: Mapped[int] = mapped_column(Integer, default=0)

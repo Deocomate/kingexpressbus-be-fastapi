@@ -1,7 +1,8 @@
 # Trợ lý vận hành (staff assistant)
 
 Nhân viên chat trong trang quản trị để khoá / mở chuyến, đổi giá, thêm phụ thu.
-Model chạy qua OpenRouter, cài ở `/quan-tri/cai-dat-tro-ly`.
+Chat ở `/quan-tri/tro-ly-van-hanh` hoặc nút Trợ lý trên thanh đầu của mọi trang (cùng một
+hội thoại). Model chạy qua OpenRouter, cài ở `/quan-tri/cai-dat-tro-ly`.
 
 ## Cách hoạt động
 
@@ -16,6 +17,15 @@ Model chạy qua OpenRouter, cài ở `/quan-tri/cai-dat-tro-ly`.
 
 Server tự đọc "ngày mai", "30/12"… trong câu chat và so với ngày model chọn
 (`mentioned_days`). Lệch thì model phải làm lại; vẫn lệch thì luôn phải có người xác nhận.
+
+## Nhật ký từng bước
+
+`POST /admin/assistant/chat/stream` trả server-sent events: `start`, `step` (gửi lại mỗi khi
+bước đó đổi), `thinking` và `text` (từng mẩu chữ của model), cuối cùng là `done` hoặc `error`.
+Các bước đo thật trong `trace.py`, không giả lập, và lưu ở `assistant_messages.steps`.
+
+Mỗi yêu cầu chạy trong một task riêng: đóng tab không làm dở việc. Mở lại trang thì giao diện
+hỏi `GET /chat` mỗi giây cho tới khi `running` là false.
 
 ## Tiết kiệm token
 

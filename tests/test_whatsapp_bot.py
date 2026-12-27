@@ -70,7 +70,7 @@ class FakeModel:
         self.steps = list(steps)
         self.seen: list[list[dict]] = []
 
-    async def chat(self, messages, tools) -> LlmReply:
+    async def chat(self, messages, tools, on_delta=None) -> LlmReply:
         self.seen.append([dict(m) for m in messages])
         step = self.steps.pop(0)
         if callable(step):

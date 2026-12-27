@@ -102,7 +102,7 @@ def _overlap(start_col, end_col, ranges: list[Range]):
     return or_(*(and_(start_col <= b, end_col >= a) for a, b in ranges))
 
 
-def _count(sel: Selection) -> str:
+def count_text(sel: Selection) -> str:
     routes = len({t.route_id for t in sel.trips})
     if sel.everything:
         return f"Tất cả {len(sel.trips)} chuyến"
@@ -180,7 +180,7 @@ async def plan_close(
             "note": note or None,
         },
         card=_Lines([] if sel.everything else describe(sel.trips, catalog)).card(
-            f"Khoá {name}", when, _count(sel), warnings
+            f"Khoá {name}", when, count_text(sel), warnings
         ),
         big=sel.everything
         or len(ids) > BIG_TRIPS
@@ -211,7 +211,7 @@ async def plan_open(
         summary=f"Mở bán lại {in_words(trips, catalog, everything)}, {when}",
         payload={"trip_ids": None if sel.everything else ids, "ranges": _iso(ranges)},
         card=_Lines([] if everything else describe(trips, catalog)).card(
-            "Mở bán lại", when, _count(Selection(trips, everything, sel.whole_routes)), warnings
+            "Mở bán lại", when, count_text(Selection(trips, everything, sel.whole_routes)), warnings
         ),
         big=everything or len(trips) > BIG_TRIPS or day_count(ranges) > BIG_DAYS,
     )
@@ -365,7 +365,7 @@ async def plan_base_price(
         summary=f"Đổi giá gốc {in_words(trips, catalog, changed.everything)}, {_rule_text(rule)}",
         payload={"prices": {str(t.id): [t.price, new[t.id]] for t in trips}},
         card=_Lines(_price_lines(trips, new, catalog)).card(
-            "Đổi giá gốc", "Mọi ngày, từ bây giờ", _count(changed), []
+            "Đổi giá gốc", "Mọi ngày, từ bây giờ", count_text(changed), []
         ),
         big=True,
     )
@@ -500,7 +500,7 @@ async def plan_surcharge(
         summary=f"{_titled(name)}: {_rule_text(rule)} "
         f"{in_words(sel.trips, catalog, sel.everything)}, {when}",
         payload=payload,
-        card=_Lines(rows).card(_titled(name), when, _count(sel), warnings),
+        card=_Lines(rows).card(_titled(name), when, count_text(sel), warnings),
         big=True,
     )
 

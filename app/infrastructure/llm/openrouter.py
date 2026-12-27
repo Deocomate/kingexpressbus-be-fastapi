@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
 
 from app.core.config import Settings
+
+# Called while the answer arrives: ("thinking" | "text" | "tool", piece or tool name).
+OnDelta = Callable[[str, str], None]
 
 # Charged when OpenRouter leaves out usage.cost, so the budget still moves.
 UNKNOWN_COST_USD = 0.01
@@ -35,8 +40,49 @@ class LlmReply:
 
 class ChatModel(Protocol):
     async def chat(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        on_delta: OnDelta | None = None,
     ) -> LlmReply: ...
+
+
+async def _read_stream(res: httpx.Response, on_delta: OnDelta) -> dict[str, Any]:
+    """Collects a streamed answer into the shape of a normal one."""
+    text, finish, calls = "", None, {}
+    out: dict[str, Any] = {}
+    async for line in res.aiter_lines():
+        data = line.removeprefix("data:").strip()
+        if not line.startswith("data:") or data == "[DONE]":
+            continue  # blank lines and ": OPENROUTER PROCESSING"
+        chunk = json.loads(data)
+        if chunk.get("error"):
+            return chunk
+        out["model"] = chunk.get("model") or out.get("model")
+        out["usage"] = chunk.get("usage") or out.get("usage")
+        for choice in chunk.get("choices") or []:
+            finish = choice.get("finish_reason") or finish
+            delta = choice.get("delta") or {}
+            if piece := delta.get("reasoning"):
+                on_delta("thinking", piece)
+            if piece := delta.get("content"):
+                text += piece
+                on_delta("text", piece)
+            for part in delta.get("tool_calls") or []:
+                call = calls.setdefault(
+                    part.get("index", 0),
+                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                fn = part.get("function") or {}
+                call["id"] = part.get("id") or call["id"]
+                call["function"]["arguments"] += fn.get("arguments") or ""
+                if fn.get("name") and not call["function"]["name"]:
+                    call["function"]["name"] = fn["name"]
+                    on_delta("tool", fn["name"])
+    if finish is None:
+        raise ValueError("stream broke off")
+    message = {"content": text, "tool_calls": [calls[i] for i in sorted(calls)]}
+    return {**out, "choices": [{"message": message, "finish_reason": finish}]}
 
 
 class OpenRouterModel:
@@ -50,7 +96,10 @@ class OpenRouterModel:
         self._extra_body = extra_body or {}
 
     async def chat(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        on_delta: OnDelta | None = None,
     ) -> LlmReply:
         s = self._settings
         if not s.openrouter_api_key.strip():
@@ -73,12 +122,18 @@ class OpenRouterModel:
                 asyncio.timeout(s.openrouter_timeout_seconds),
                 httpx.AsyncClient(timeout=s.openrouter_timeout_seconds) as client,
             ):
-                res = await client.post(
+                request = client.build_request(
+                    "POST",
                     f"{s.openrouter_api_base.rstrip('/')}/chat/completions",
                     headers={"Authorization": f"Bearer {s.openrouter_api_key.strip()}"},
-                    json=body,
+                    json={**body, "stream": True} if on_delta else body,
                 )
-            data = res.json()
+                res = await client.send(request, stream=on_delta is not None)
+                if on_delta and res.status_code < 400:
+                    data = await _read_stream(res, on_delta)
+                else:
+                    await res.aread()
+                    data = res.json()
         except (httpx.HTTPError, TimeoutError, ValueError) as exc:
             raise LlmError(f"OpenRouter: {type(exc).__name__}", retryable=True) from exc
         # OpenRouter can report a provider failure inside a 200 response.

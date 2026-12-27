@@ -31,6 +31,7 @@ from app.application.assistant.scope import (
     parse_dates,
     select_trips,
 )
+from app.application.assistant.trace import Step, Trace
 from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import COUNTED_STATUSES
 from app.application.booking.pricing import calculate_breakdown
@@ -133,7 +134,40 @@ TOOLS = [
     _tool("list_rules", "All closed dates and surcharges from today on.", []),
     _tool("undo_last", "Undo the last change made in this chat.", []),
 ]
+LABELS = {
+    "close_trips": "Khoá chuyến",
+    "open_trips": "Mở bán lại",
+    "add_surcharge": "Thêm phụ thu",
+    "remove_surcharge": "Bỏ phụ thu",
+    "set_base_price": "Đổi giá gốc",
+    "trip_status": "Xem tình trạng chuyến",
+    "list_rules": "Xem lịch khoá và phụ thu",
+    "undo_last": "Hoàn tác",
+}
+_ARG_NAMES = {
+    "routes": "tuyến",
+    "except_routes": "trừ",
+    "times": "giờ",
+    "bus": "loại xe",
+    "dates": "ngày",
+    "date": "ngày",
+    "surcharge": "phụ thu",
+    "replaces": "thay cho",
+    "amount": "mức",
+    "percent": "phần trăm",
+    "price": "giá",
+}
 WRITES = {"close_trips", "open_trips", "add_surcharge", "remove_surcharge", "set_base_price"}
+
+
+def _request_text(args: dict[str, Any]) -> str:
+    """'tuyến Hà Nội - Sapa, giờ 22:00, ngày 2026-12-28'"""
+    parts = [
+        f"{name} {' + '.join(values)}"
+        for key, name in _ARG_NAMES.items()
+        if (values := as_list(args.get(key))) and values != ["0"]
+    ]
+    return ", ".join(parts).replace("tuyến *", "tất cả tuyến")
 
 
 def _price_rule(args: dict[str, Any]) -> actions.PriceRule:
@@ -173,12 +207,15 @@ class AssistantTools:
         text: str,
         confirm_mode: str,
         undo_last: Callable[[], Awaitable[list[str]]],
+        trace: Trace,
     ) -> None:
         self._db = db
         self._user_id = user_id
         self._message_id = message_id
         self._confirm_mode = confirm_mode
         self._undo_last = undo_last
+        self._trace = trace
+        self._step: Step | None = None
         self._tz = payment_expiry._app_tz(settings)
         self._catalog: Catalog | None = None
         self._said_days = mentioned_days(text, self.today)
@@ -212,14 +249,31 @@ class AssistantTools:
             )
         return ranges
 
+    def _log(self, text: str) -> None:
+        if self._step is not None:
+            self._step.log(text)
+
     async def call(self, name: str, raw_args: Any) -> tuple[str, bool]:
         """(result for the model, whether the turn can end here without it)."""
+        self._step = step = self._trace.step("tool", LABELS.get(name, name))
+        result, last = await self._call(name, raw_args)
+        if result.startswith("LỖI: "):
+            step.log(result.removeprefix("LỖI: "))
+            step.end("Chưa khớp", ok=False)
+        else:
+            waits = result.startswith("CHỜ")
+            step.end("Chờ xác nhận" if waits else "Đã làm" if name in WRITES else "Xong")
+        return result, last
+
+    async def _call(self, name: str, raw_args: Any) -> tuple[str, bool]:
         try:
             args = json.loads(raw_args or "{}") if isinstance(raw_args, str) else raw_args
         except ValueError:
             args = None
         if not isinstance(args, dict):
             return "LỖI: tham số không phải JSON hợp lệ", False
+        if asked := _request_text(args):
+            self._log(f"Yêu cầu: {asked}")
         try:
             # A failed tool leaves nothing half written behind.
             async with self._db.begin_nested():
@@ -232,6 +286,8 @@ class AssistantTools:
                 if name == "undo_last":
                     done = await self._undo_last()
                     self.state.undone += done
+                    for summary in done:
+                        self._log(f"Đã trả lại: {summary}")
                     return "Đã hoàn tác: " + "; ".join(done), True
         except AssistantError as exc:
             return f"LỖI: {exc}", False
@@ -244,9 +300,11 @@ class AssistantTools:
                 self._db, catalog, str(args.get("surcharge") or ""), self.today
             )
         sel = select_trips(catalog, args)
+        self._log(f"Tìm thấy {actions.count_text(sel).lower()}")
         if name == "set_base_price":
             return await actions.plan_base_price(self._db, catalog, sel, _price_rule(args))
         ranges = self._dates(args.get("dates"))
+        self._log(f"Ngày áp dụng: {dates_text(ranges)}")
         if name == "open_trips":
             return await actions.plan_open(self._db, catalog, sel, ranges)
         if name == "close_trips":
@@ -272,6 +330,15 @@ class AssistantTools:
             or self._doubtful
             or (self._confirm_mode != "never" and plan.big)
         )
+        for warning in plan.card["warnings"]:
+            self._log(warning)
+        undo = None if ask else await actions.apply(self._db, plan.kind, plan.payload)
+        if ask and self._doubtful:
+            self._log("Ngày khác với ngày bạn viết, nên cần bạn xác nhận")
+        elif ask:
+            self._log("Đã tính xong, chưa ghi gì. Cần bạn xác nhận")
+        else:
+            self._log("Đã ghi vào hệ thống")
         action = AssistantAction(
             message_id=self._message_id,
             user_id=self._user_id,
@@ -281,7 +348,7 @@ class AssistantTools:
             card=plan.card,
             tool_call={"name": name, "arguments": args},
             payload=plan.payload,
-            undo=None if ask else await actions.apply(self._db, plan.kind, plan.payload),
+            undo=undo,
         )
         self._db.add(action)
         await self._db.flush()
@@ -296,6 +363,7 @@ class AssistantTools:
         days = self._dates(as_list(args.get("date"))[:1])
         day = days[0][0]
         ids = [t.id for t in sel.trips]
+        self._log(f"Đọc giá, vé đã đặt và lịch khoá của {len(ids)} chuyến, {day_text(day)}")
         blocks = await block_map(self._db, ids, day)
         booked = {
             i: int(q)
@@ -379,6 +447,7 @@ class AssistantTools:
                 value = "; ".join(f"{r['label']} ({r['value']})" for r in shown[:6])
                 more = f"; và {len(shown) - 6} tuyến khác" if len(shown) > 6 else ""
                 closures.append({"label": when, "value": value + more})
+        self._log(f"{len(closures)} đợt khoá từ hôm nay")
         surcharges = []
         for rule in await actions.live_surcharges(self._db, self.today):
             lines = await actions.surcharge_lines(self._db, rule, catalog)
@@ -386,6 +455,7 @@ class AssistantTools:
             more = f"; và {len(lines) - 6} dòng khác" if len(lines) > 6 else ""
             when = dates_text([(rule.start_date, rule.end_date)])
             surcharges.append({"label": f"#{rule.id} {rule.name}, {when}", "value": value + more})
+        self._log(f"{len(surcharges)} phụ thu đang áp dụng")
         out = []
         for title, rows in (("Lịch khoá", closures), ("Phụ thu", surcharges)):
             self.state.tables.append(

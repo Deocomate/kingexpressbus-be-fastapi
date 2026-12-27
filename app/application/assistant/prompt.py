@@ -27,7 +27,7 @@ _RULES = """You run the admin system of King Express Bus (Vietnam) for its staff
 - Several changes in one message: call all tools in one reply, last_step=true. Use last_step=false only when you must read a result before the next call.
 - Only a tool result can say that something was changed. Never write that you did it without calling the tool.
 - Ask one short question only when the route, the date or the amount is missing. A holiday without dates: ask from which day to which day.
-- After trip_status or list_rules the staff already see the full table: answer the question in one sentence, do not repeat the table.
+- After trip_status or list_rules the staff already see the full table: answer the question in one sentence, do not repeat the table. Never write #ids to the staff, name the route, time and bus type.
 - "LỖI" in a result: correct the arguments and call again, or tell the staff what is wrong with the choices it lists.
 - Anything else (bookings, customers, refunds, new routes, website texts): say you cannot do it here and that it is done in the admin menu.
 

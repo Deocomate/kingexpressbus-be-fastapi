@@ -34,6 +34,8 @@ def remote(monkeypatch):
         def __call__(self, request: httpx.Request) -> httpx.Response:
             self.request = request
             status, body = self.reply
+            if isinstance(body, str):
+                return httpx.Response(status, text=body)
             return httpx.Response(status, json=body)
 
     fake = Remote()
@@ -59,6 +61,56 @@ async def test_openrouter_request_and_reply(remote) -> None:
     assert remote.request.headers["authorization"] == "Bearer or-key"
     assert sent["models"] == ["a/main", "b/backup"]
     assert sent["provider"]["data_collection"] == "deny"
+
+
+def _sse(*chunks: dict) -> str:
+    lines = [": OPENROUTER PROCESSING", *(f"data: {json.dumps(c)}" for c in chunks), "data: [DONE]"]
+    return "\n\n".join(lines)
+
+
+def _delta(finish: str | None = None, **delta) -> dict:
+    return {"model": "a/main", "choices": [{"delta": delta, "finish_reason": finish}]}
+
+
+async def test_openrouter_stream(remote) -> None:
+    def call(index: int, arguments: str, **first) -> dict:
+        return {"index": index, **first, "function": {"arguments": arguments, **first}}
+
+    remote.reply = (200, _sse(
+        _delta(reasoning="Xem "),
+        _delta(reasoning="đã"),
+        _delta(tool_calls=[call(0, "", id="c0", name="x")]),
+        _delta(tool_calls=[call(0, '{"a":')]),
+        _delta(tool_calls=[call(0, "1}"), call(1, "{}", id="c1", name="y")]),
+        _delta("tool_calls", content=""),
+        {"model": "a/main", "choices": [], "usage": {
+            "cost": 0.002, "prompt_tokens": 9, "prompt_tokens_details": {"cached_tokens": 4},
+        }},
+    ))
+    seen = []
+    model = OpenRouterModel(SETTINGS)
+    reply = await model.chat([], [], on_delta=lambda kind, piece: seen.append((kind, piece)))
+    assert json.loads(remote.request.content)["stream"] is True
+    assert seen == [("thinking", "Xem "), ("thinking", "đã"), ("tool", "x"), ("tool", "y")]
+    assert [(c["id"], c["function"]) for c in reply.tool_calls] == [
+        ("c0", {"name": "x", "arguments": '{"a":1}'}), ("c1", {"name": "y", "arguments": "{}"}),
+    ]
+    assert (reply.cost_usd, reply.prompt_tokens, reply.cached_tokens) == (0.002, 9, 4)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "code"),
+    [
+        (402, '{"error": {"code": 402}}', 402),
+        (200, _sse(_delta(content="Xin"), {"error": {"code": 502}, "choices": []}), 502),
+        (200, _sse(_delta(content="Xin")), None),  # the connection broke off
+    ],
+)
+async def test_openrouter_stream_errors(remote, status: int, body: str, code: int | None) -> None:
+    remote.reply = (status, body)
+    with pytest.raises(LlmError) as caught:
+        await OpenRouterModel(SETTINGS).chat([], [], on_delta=lambda kind, piece: None)
+    assert caught.value.code == code
 
 
 @pytest.mark.parametrize(
