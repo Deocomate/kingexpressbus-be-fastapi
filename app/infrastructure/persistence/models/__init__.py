@@ -1,6 +1,12 @@
 """Import all models so Alembic / metadata see every table."""
 
 from app.infrastructure.persistence.models.ai_prompt import AiPromptSettings
+from app.infrastructure.persistence.models.assistant import (
+    AssistantAction,
+    AssistantMessage,
+    AssistantSession,
+    AssistantSettings,
+)
 from app.infrastructure.persistence.models.booking import Booking
 from app.infrastructure.persistence.models.fleet import Bus, BusService, bus_bus_service
 from app.infrastructure.persistence.models.hotel import Hotel, HotelBooking, HotelRoom
@@ -16,6 +22,7 @@ from app.infrastructure.persistence.models.ops import Route, RouteStop, Trip, Tr
 from app.infrastructure.persistence.models.surcharge import (
     HolidaySurcharge,
     HolidaySurchargeRoute,
+    HolidaySurchargeTrip,
 )
 from app.infrastructure.persistence.models.tour import Tour, TourBooking
 from app.infrastructure.persistence.models.user import (
@@ -33,6 +40,10 @@ from app.infrastructure.persistence.models.whatsapp import (
 
 __all__ = [
     "AiPromptSettings",
+    "AssistantAction",
+    "AssistantMessage",
+    "AssistantSession",
+    "AssistantSettings",
     "Booking",
     "Bus",
     "BusService",
@@ -42,6 +53,7 @@ __all__ = [
     "FailedMailJob",
     "HolidaySurcharge",
     "HolidaySurchargeRoute",
+    "HolidaySurchargeTrip",
     "Hotel",
     "HotelBooking",
     "HotelRoom",

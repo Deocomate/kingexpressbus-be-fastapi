@@ -128,6 +128,7 @@ async def trip_price(
     breakdown = await calculate_breakdown(
         db,
         route_id=trip.route_id,
+        trip_id=trip.id,
         base_unit_price=int(trip.price or 0),
         travel_date=date,
     )

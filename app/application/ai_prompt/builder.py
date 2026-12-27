@@ -24,6 +24,7 @@ from app.infrastructure.persistence.models import (
     Bus,
     HolidaySurcharge,
     HolidaySurchargeRoute,
+    HolidaySurchargeTrip,
     Hotel,
     HotelRoom,
     MessageTemplate,
@@ -169,7 +170,18 @@ async def _payment(db: AsyncSession, settings: Settings) -> str:
     return "\n".join(out)
 
 
-async def _surcharges(db: AsyncSession, today: date, names: dict[int, str]) -> list[str]:
+def _trip_labels(trips: list[tuple[Trip, Bus]], names: dict[int, str]) -> dict[int, str]:
+    return {
+        t.id: f"{names[t.route_id]} {t.start_time:%H:%M} {_bus_label(b)}"
+        for t, b in trips
+        if t.route_id in names
+    }
+
+
+async def _surcharges(
+    db: AsyncSession, today: date, trips: list[tuple[Trip, Bus]], names: dict[int, str]
+) -> list[str]:
+    labels = _trip_labels(trips, names)
     rules = await db.scalars(
         select(HolidaySurcharge)
         .where(HolidaySurcharge.is_active.is_(True), HolidaySurcharge.end_date >= today)
@@ -186,6 +198,14 @@ async def _surcharges(db: AsyncSession, today: date, names: dict[int, str]) -> l
         for p in pivots:
             if p.route_surcharge_amount and p.route_id in names:
                 by_amount[int(p.route_surcharge_amount)].append(names[p.route_id])
+        singles = await db.scalars(
+            select(HolidaySurchargeTrip).where(
+                HolidaySurchargeTrip.holiday_surcharge_id == rule.id
+            )
+        )
+        for p in singles:
+            if p.trip_surcharge_amount and p.trip_id in labels:
+                by_amount[int(p.trip_surcharge_amount)].append(labels[p.trip_id])
         parts = []
         if rule.global_surcharge_amount:
             parts.append(f"+{_vnd(rule.global_surcharge_amount)} on every route")
@@ -203,11 +223,7 @@ async def _surcharges(db: AsyncSession, today: date, names: dict[int, str]) -> l
 async def _closures(
     db: AsyncSession, today: date, trips: list[tuple[Trip, Bus]], names: dict[int, str]
 ) -> list[str]:
-    labels = {
-        t.id: f"{names[t.route_id]} {t.start_time:%H:%M} {_bus_label(b)}"
-        for t, b in trips
-        if t.route_id in names
-    }
+    labels = _trip_labels(trips, names)
     blocks = await db.scalars(
         select(TripBlock)
         .where(
@@ -337,7 +353,7 @@ async def _catalog(db: AsyncSession, settings: Settings, now: datetime) -> list[
 
     site = settings.frontend_base_url.rstrip("/")
     used = {n for p in points.values() for kind in p.values() for n in kind}
-    surcharges = await _surcharges(db, now.date(), names)
+    surcharges = await _surcharges(db, now.date(), trips, names)
     closures = await _closures(db, now.date(), trips, names)
     few = await _few_seats(db, now, trips, names)
     none = "- None"

@@ -1,0 +1,427 @@
+"""One chat turn of the staff assistant.
+
+Kept cheap on purpose:
+- the server writes the answer after a change, so a normal request is one model call;
+- "ok", "huỷ" and "hoàn tác" never reach the model;
+- the model sees the last few messages only, and a session closes by itself.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.application.assistant import actions, setup
+from app.application.assistant.prompt import system_prompt
+from app.application.assistant.scope import AssistantError, fold
+from app.application.assistant.tools import TOOLS, AssistantTools, TurnState
+from app.application.whatsapp.common import utcnow
+from app.core.config import Settings
+from app.infrastructure.llm.openrouter import ChatModel, LlmError, LlmReply, OpenRouterModel
+from app.infrastructure.persistence.models import (
+    AssistantAction,
+    AssistantMessage,
+    AssistantSession,
+)
+
+SESSION_IDLE = timedelta(minutes=30)
+SESSION_TURNS = 20
+HISTORY_MESSAGES = 6
+HISTORY_CHARS = 600
+MAX_MODEL_CALLS = 5
+MAX_CALLS_PER_REPLY = 8
+# Together with one model timeout this stays under the 100 s limit of Cloudflare.
+MAX_SECONDS = 50
+PENDING_FOR = timedelta(minutes=30)
+
+_CONFIRM = {
+    "ok", "oke", "okay", "okie", "dong y", "xac nhan", "lam di", "duyet", "co", "u", "uh",
+    "yes", "dung", "dung roi", "ok lam di",
+}  # fmt: skip
+_CANCEL = {"khong", "huy", "thoi", "bo di", "huy bo", "no", "cancel", "khong lam nua"}
+_UNDO = {"hoan tac", "undo", "quay lai", "tra lai nhu cu"}
+_CLAIM = re.compile(
+    r"\bđã\s+(?:được\s+)?(?:khoá|khóa|đóng|mở|chặn|set|đổi|tăng|giảm|thêm|tạo|bỏ|xoá|xóa|"
+    r"cập nhật|điều chỉnh|áp dụng|hoàn tác)",
+    re.I,
+)
+
+ERRORS = {
+    401: "Khóa OpenRouter không đúng hoặc đã bị tắt. Vào Cài đặt trợ lý để nhập lại.",
+    402: "Tài khoản OpenRouter đã hết tiền. Nạp thêm rồi thử lại.",
+    403: "OpenRouter từ chối model này (thường do model bị chặn ở Việt Nam). Hãy chọn model khác.",
+    404: "OpenRouter không có nơi nào chạy được model này. Hãy chọn model khác.",
+    429: "Model đang quá tải. Thử lại sau ít phút.",
+}
+
+
+def error_text(exc: LlmError) -> str:
+    return ERRORS.get(exc.code or 0, "Model không trả lời được lúc này. Thử lại sau ít phút.")
+
+
+def make_model(settings: Settings, session_key: str) -> ChatModel:
+    # The same session id keeps requests on one provider, where the prompt is cached.
+    return OpenRouterModel(settings, extra_body={"session_id": session_key})
+
+
+# ---------------------------------------------------------------- sessions
+
+
+async def current_session(db: AsyncSession, user_id: int) -> AssistantSession | None:
+    row = await db.scalar(
+        select(AssistantSession)
+        .where(AssistantSession.user_id == user_id)
+        .order_by(AssistantSession.id.desc())
+        .limit(1)
+    )
+    if row is None or row.turns >= SESSION_TURNS or utcnow() - row.last_at > SESSION_IDLE:
+        return None
+    return row
+
+
+async def session_messages(db: AsyncSession, session_id: int) -> list[AssistantMessage]:
+    return list(
+        await db.scalars(
+            select(AssistantMessage)
+            .where(AssistantMessage.session_id == session_id)
+            .order_by(AssistantMessage.id)
+        )
+    )
+
+
+async def actions_of(
+    db: AsyncSession, message_ids: list[int]
+) -> dict[int, list[AssistantAction]]:
+    out: dict[int, list[AssistantAction]] = {}
+    rows = await db.scalars(
+        select(AssistantAction)
+        .where(AssistantAction.message_id.in_(message_ids or [0]))
+        .order_by(AssistantAction.id)
+    )
+    for a in rows:
+        out.setdefault(int(a.message_id or 0), []).append(a)
+    return out
+
+
+def visible_status(a: AssistantAction) -> str:
+    if a.status == "pending" and utcnow() - a.created_at > PENDING_FOR:
+        return "expired"
+    return a.status
+
+
+# ---------------------------------------------------------------- decisions by staff
+
+
+async def _locked(db: AsyncSession, action_id: int) -> AssistantAction:
+    row = await db.scalar(
+        select(AssistantAction)
+        .where(AssistantAction.id == action_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise AssistantError("Không tìm thấy thao tác này.")
+    return row
+
+
+async def confirm(db: AsyncSession, action_id: int) -> AssistantAction:
+    row = await _locked(db, action_id)
+    status = visible_status(row)
+    if status == "expired":
+        raise AssistantError("Yêu cầu này đã quá 30 phút. Hãy nhắn lại.")
+    if status != "pending":
+        raise AssistantError("Thao tác này đã được xử lý rồi.")
+    row.undo = await actions.apply(db, row.kind, row.payload)
+    row.status = "applied"
+    return row
+
+
+async def cancel(db: AsyncSession, action_id: int) -> AssistantAction:
+    row = await _locked(db, action_id)
+    if row.status != "pending":
+        raise AssistantError("Thao tác này đã được xử lý rồi.")
+    row.status = "cancelled"
+    return row
+
+
+async def undo(db: AsyncSession, action_id: int) -> AssistantAction:
+    row = await _locked(db, action_id)
+    if row.status != "applied":
+        raise AssistantError("Thao tác này không còn hiệu lực để hoàn tác.")
+    await actions.undo(db, row.kind, row.payload, row.undo or {})
+    row.status = "undone"
+    return row
+
+
+# ---------------------------------------------------------------- history
+
+
+_STATUS_FOR_MODEL = {
+    "applied": "ĐÃ LÀM",
+    "pending": "CHỜ NHÂN VIÊN XÁC NHẬN",
+    "expired": "HẾT HẠN, CHƯA LÀM",
+    "cancelled": "NHÂN VIÊN HUỶ, CHƯA LÀM",
+    "replaced": "ĐÃ BỎ, CHƯA LÀM",
+    "undone": "ĐÃ HOÀN TÁC",
+}
+
+
+def build_history(
+    rows: list[AssistantMessage], done: dict[int, list[AssistantAction]]
+) -> list[dict[str, Any]]:
+    """Recent messages; changes are replayed as real tool calls with their current state.
+
+    Plain text such as "đã khoá" would teach the model to answer without a tool.
+    """
+    recent = rows[-HISTORY_MESSAGES:]
+    while recent and recent[0].role != "user":
+        recent.pop(0)
+    out: list[dict[str, Any]] = []
+    for m in recent:
+        if m.role == "user":
+            out.append({"role": "user", "content": m.body[:HISTORY_CHARS]})
+            continue
+        acts = done.get(m.id, [])
+        if acts:
+            out.append(
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": f"act{a.id:06d}",
+                            "type": "function",
+                            "function": {
+                                "name": a.tool_call["name"],
+                                "arguments": json.dumps(
+                                    a.tool_call["arguments"], ensure_ascii=False
+                                ),
+                            },
+                        }
+                        for a in acts
+                    ],
+                }
+            )
+            out += [
+                {
+                    "role": "tool",
+                    "tool_call_id": f"act{a.id:06d}",
+                    "content": f"{_STATUS_FOR_MODEL[visible_status(a)]}: {a.summary}",
+                }
+                for a in acts
+            ]
+        silent = "Xong." if acts else "(bị gián đoạn)"
+        out.append({"role": "assistant", "content": m.body[:HISTORY_CHARS] or silent})
+    return out
+
+
+# ---------------------------------------------------------------- the turn
+
+
+def _closing_text(state: TurnState) -> str:
+    """Changes need no text: the page shows each one with its current status."""
+    return f"Đã hoàn tác: {'; '.join(state.undone)}." if state.undone else ""
+
+
+async def _run_tools(
+    tools: AssistantTools, reply: LlmReply, messages: list[dict[str, Any]]
+) -> tuple[bool, str]:
+    """(whether the turn can end without another model call, last error)."""
+    messages.append({"role": "assistant", "content": reply.text, "tool_calls": reply.tool_calls})
+    may_end, error = True, ""
+    for i, call in enumerate(reply.tool_calls):
+        fn = call.get("function") or {}
+        if i < MAX_CALLS_PER_REPLY:
+            result, last = await tools.call(str(fn.get("name")), fn.get("arguments"))
+        else:
+            result, last = "LỖI: quá nhiều lệnh một lượt, gọi lại lệnh này", False
+        may_end = may_end and last
+        if result.startswith("LỖI: "):
+            error = result.removeprefix("LỖI: ")
+        messages.append({"role": "tool", "tool_call_id": call.get("id") or "", "content": result})
+    return may_end, error
+
+
+async def _model_turn(
+    db: AsyncSession,
+    model: ChatModel,
+    tools: AssistantTools,
+    messages: list[dict[str, Any]],
+    answer: AssistantMessage,
+) -> str:
+    """The text of the answer. Raises LlmError or AssistantError."""
+    started = time.monotonic()
+    used_tools = corrected = False
+    error = ""
+    for _ in range(MAX_MODEL_CALLS):
+        if time.monotonic() - started > MAX_SECONDS:
+            break
+        await db.commit()  # keeps finished steps; no connection waits for the model
+        reply = await model.chat(messages, TOOLS)
+        answer.model = reply.model
+        answer.prompt_tokens += reply.prompt_tokens
+        answer.cached_tokens += reply.cached_tokens
+        answer.completion_tokens += reply.completion_tokens
+        answer.cost_usd = Decimal(str(round(float(answer.cost_usd) + reply.cost_usd, 6)))
+        if reply.tool_calls:
+            used_tools = True
+            may_end, error = await _run_tools(tools, reply, messages)
+            if may_end:
+                return _closing_text(tools.state)
+            continue
+        text = reply.text.strip()
+        if text and (used_tools or not _CLAIM.search(text)):
+            return text
+        if corrected:
+            break
+        corrected = True
+        messages += [
+            {"role": "assistant", "content": text or "(trống)"},
+            {
+                "role": "user",
+                "content": "[Kiểm tra tự động] Lượt này chưa gọi công cụ nào nên chưa có gì thay "
+                "đổi. Hãy gọi công cụ cần thiết, hoặc trả lời mà không nói là đã làm.",
+            },
+        ]
+    if tools.state.actions or tools.state.undone:
+        return _closing_text(tools.state)
+    raise AssistantError(error or "Tôi chưa làm được yêu cầu này. Hãy ghi rõ tuyến, giờ và ngày.")
+
+
+async def _shortcut(db: AsyncSession, text: str, past: list[AssistantMessage]) -> str | None:
+    """Answers that need no model: confirm, cancel or undo the last change."""
+    word = fold(text)
+    if word in _UNDO and past:
+        return "Đã hoàn tác: " + "; ".join(await undo_last(db, past[0].session_id)) + "."
+    if word not in _CONFIRM | _CANCEL or not past:
+        return None
+    rows = (await actions_of(db, [past[-1].id])).get(past[-1].id, [])
+    waiting = [a.id for a in rows if visible_status(a) == "pending"]
+    if not waiting:
+        return None
+    step, lead = (confirm, "Đã làm") if word in _CONFIRM else (cancel, "Không làm nữa")
+    done = [(await step(db, i)).summary for i in waiting]
+    return f"{lead}: {'; '.join(done)}."
+
+
+async def undo_last(db: AsyncSession, session_id: int) -> list[str]:
+    """Undo everything the latest message with a change did."""
+    in_session = (
+        select(AssistantAction.id, AssistantAction.message_id)
+        .join(AssistantMessage, AssistantMessage.id == AssistantAction.message_id)
+        .where(AssistantMessage.session_id == session_id, AssistantAction.status == "applied")
+        .order_by(AssistantAction.id.desc())
+    )
+    rows = (await db.execute(in_session)).all()
+    if not rows:
+        raise AssistantError(
+            "Phiên này chưa có thao tác nào để hoàn tác. Thao tác cũ nằm trong Nhật ký thao tác."
+        )
+    return [(await undo(db, i)).summary for i, message_id in rows if message_id == rows[0][1]]
+
+
+async def _answer(
+    db: AsyncSession,
+    settings: Settings,
+    session: AssistantSession,
+    past: list[AssistantMessage],
+    text: str,
+    answer: AssistantMessage,
+) -> str:
+    async with db.begin_nested():
+        quick = await _shortcut(db, text, past)
+    if quick is not None:
+        return quick
+    row = await setup.get_row(db)
+    if setup.key_source(settings, row) == "none":
+        raise AssistantError("Chưa có khóa OpenRouter. Vào Cài đặt trợ lý để nhập.")
+    if await setup.spent_today(db, settings) >= float(row.daily_budget_usd):
+        raise AssistantError(
+            f"Trợ lý đã dùng hết ngân sách AI hôm nay (${row.daily_budget_usd}). "
+            "Tăng ngân sách trong Cài đặt trợ lý hoặc chờ sang ngày mai."
+        )
+
+    async def undo_in_chat() -> list[str]:
+        return await undo_last(db, session.id)
+
+    tools = AssistantTools(
+        db,
+        settings,
+        user_id=session.user_id,
+        message_id=answer.id,
+        text=text,
+        confirm_mode=row.confirm_mode,
+        undo_last=undo_in_chat,
+    )
+    messages = [
+        {"role": "system", "content": system_prompt(await tools.catalog(), tools.today)},
+        *build_history(past, await actions_of(db, [m.id for m in past])),
+        {"role": "user", "content": text},
+    ]
+    model = make_model(setup.model_settings(settings, row), f"keb-assistant-{session.id}")
+    try:
+        body = await _model_turn(db, model, tools, messages, answer)
+    except LlmError as exc:
+        if not (tools.state.actions or tools.state.undone):
+            raise AssistantError(error_text(exc)) from exc
+        body = f"{_closing_text(tools.state)} Phần còn lại chưa làm được: {error_text(exc)}".strip()
+    finally:
+        answer.tables = tools.state.tables or None
+    if tools.state.actions:
+        # A new request takes the place of an older one nobody confirmed.
+        await db.execute(
+            update(AssistantAction)
+            .where(
+                AssistantAction.message_id.in_([m.id for m in past] or [0]),
+                AssistantAction.status == "pending",
+            )
+            .values(status="replaced")
+        )
+    return body
+
+
+async def chat(
+    db: AsyncSession,
+    settings: Settings,
+    *,
+    user_id: int,
+    text: str,
+    new_session: bool = False,
+) -> AssistantSession:
+    """Store the message, act on it and store the answer. Commits."""
+    session = None if new_session else await current_session(db, user_id)
+    if session is None:
+        session = AssistantSession(user_id=user_id, turns=0)
+        db.add(session)
+        await db.flush()
+    past = await session_messages(db, session.id)
+    session.turns += 1
+    session.last_at = utcnow()
+    db.add(AssistantMessage(session_id=session.id, role="user", body=text))
+    await db.flush()
+    # Stored first: every change is logged against it in the transaction that makes it.
+    answer = AssistantMessage(
+        session_id=session.id,
+        role="assistant",
+        body="",
+        prompt_tokens=0,
+        cached_tokens=0,
+        completion_tokens=0,
+        cost_usd=Decimal(0),
+    )
+    db.add(answer)
+    await db.commit()
+    try:
+        answer.body = await _answer(db, settings, session, past, text, answer)
+    except AssistantError as exc:
+        answer.body, answer.is_error = str(exc), True
+    session.last_at = utcnow()
+    await db.commit()
+    return session

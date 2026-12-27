@@ -15,9 +15,10 @@ UNKNOWN_COST_USD = 0.01
 
 
 class LlmError(Exception):
-    def __init__(self, message: str, *, retryable: bool) -> None:
+    def __init__(self, message: str, *, retryable: bool, code: int | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.code = code  # HTTP-like status from OpenRouter, None = no usable answer
 
 
 @dataclass
@@ -27,6 +28,9 @@ class LlmReply:
     finish_reason: str = "stop"
     model: str = ""
     cost_usd: float = 0.0
+    prompt_tokens: int = 0
+    cached_tokens: int = 0
+    completion_tokens: int = 0
 
 
 class ChatModel(Protocol):
@@ -36,8 +40,14 @@ class ChatModel(Protocol):
 
 
 class OpenRouterModel:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        extra_body: dict[str, Any] | None = None,
+    ) -> None:
         self._settings = settings
+        self._extra_body = extra_body or {}
 
     async def chat(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
@@ -56,6 +66,7 @@ class OpenRouterModel:
         fallbacks = [m.strip() for m in s.openrouter_fallback_models.split(",") if m.strip()]
         if fallbacks:
             body["models"] = [body["model"], *fallbacks]
+        body.update(self._extra_body)
         try:
             # Whole-request limit: httpx only times out between two reads.
             async with (
@@ -76,18 +87,25 @@ class OpenRouterModel:
             code = error.get("code") if isinstance(error, dict) else None
             code = code if isinstance(code, int) else res.status_code
             raise LlmError(
-                f"OpenRouter error {code}", retryable=code in (408, 429) or code >= 500
+                f"OpenRouter error {code}",
+                retryable=code in (408, 429) or code >= 500,
+                code=code,
             )
         try:
             choice = data["choices"][0]
             message = choice["message"]
         except (KeyError, IndexError, TypeError) as exc:
             raise LlmError("OpenRouter: unexpected response", retryable=True) from exc
-        cost = (data.get("usage") or {}).get("cost")
+        usage = data.get("usage") or {}
+        cost = usage.get("cost")
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
         return LlmReply(
             text=message.get("content") or "",
             tool_calls=message.get("tool_calls") or [],
             finish_reason=choice.get("finish_reason") or "stop",
             model=str(data.get("model") or body["model"])[:120],
             cost_usd=float(cost) if isinstance(cost, (int, float)) else UNKNOWN_COST_USD,
+            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            cached_tokens=int(cached or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0),
         )

@@ -23,6 +23,9 @@ class HolidaySurcharge(Base, TimestampMixin):
     route_amounts: Mapped[list["HolidaySurchargeRoute"]] = relationship(
         back_populates="surcharge", cascade="all, delete-orphan"
     )
+    trip_amounts: Mapped[list["HolidaySurchargeTrip"]] = relationship(
+        cascade="all, delete-orphan"
+    )
 
 
 class HolidaySurchargeRoute(Base, TimestampMixin):
@@ -38,3 +41,18 @@ class HolidaySurchargeRoute(Base, TimestampMixin):
     route_surcharge_amount: Mapped[int] = mapped_column(BigInteger, default=0)
 
     surcharge: Mapped[HolidaySurcharge] = relationship(back_populates="route_amounts")
+
+
+class HolidaySurchargeTrip(Base, TimestampMixin):
+    """Extra amount of single trips, on top of the global and the route amount."""
+
+    __tablename__ = "holiday_surcharge_trips"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    holiday_surcharge_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("holiday_surcharges.id", ondelete="CASCADE")
+    )
+    trip_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("trips.id", ondelete="CASCADE")
+    )
+    trip_surcharge_amount: Mapped[int] = mapped_column(BigInteger, default=0)

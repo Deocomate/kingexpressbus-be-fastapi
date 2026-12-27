@@ -1,0 +1,396 @@
+"""Tools offered to the model. Writes go through a plan; reads return short text.
+
+There is no "confirm" tool on purpose: only a person can confirm.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.application.assistant import actions
+from app.application.assistant.scope import (
+    AssistantError,
+    Catalog,
+    Range,
+    TripRow,
+    as_list,
+    dates_text,
+    day_text,
+    describe,
+    load_catalog,
+    mentioned_days,
+    money,
+    parse_dates,
+    select_trips,
+)
+from app.application.booking import payment_expiry
+from app.application.booking.booking_shared import COUNTED_STATUSES
+from app.application.booking.pricing import calculate_breakdown
+from app.application.booking.trip_blocks import block_map
+from app.core.config import Settings
+from app.infrastructure.persistence.models import AssistantAction, Booking, TripBlock
+
+STATUS_TRIPS = 40
+TABLE_ROWS = 60
+
+_LIST = {"type": "array", "items": {"type": "string"}}
+_SCOPE = {
+    "routes": _LIST,
+    "times": _LIST,
+    "bus": _LIST,
+    "except_routes": _LIST,
+}
+_DATES = {"dates": _LIST}
+_PRICE = {
+    "amount": {"type": "integer", "description": "change in VND"},
+    "percent": {"type": "number"},
+    "price": {"type": "integer", "description": "final price in VND"},
+}
+_LAST = {
+    "last_step": {
+        "type": "boolean",
+        "description": "false only if you must see this result before another call",
+    }
+}
+
+
+def _tool(
+    name: str, description: str, required: list[str], /, **props: Any
+) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": props, "required": required},
+        },
+    }
+
+
+TOOLS = [
+    _tool(
+        "close_trips",
+        "Stop selling trips on some dates. sold_out = hết vé, off_day = xe nghỉ, không chạy.",
+        ["routes", "dates", "type", "last_step"],
+        **_SCOPE,
+        **_DATES,
+        type={"type": "string", "enum": ["sold_out", "off_day"]},
+        **_LAST,
+    ),
+    _tool(
+        "open_trips",
+        "Sell closed trips again on some dates.",
+        ["routes", "dates", "last_step"],
+        **_SCOPE,
+        **_DATES,
+        **_LAST,
+    ),
+    _tool(
+        "add_surcharge",
+        "Raise ticket prices on some dates (phụ thu lễ, tết). Give one of amount, percent, price.",
+        ["name", "routes", "dates", "last_step"],
+        name={"type": "string", "description": "short Vietnamese name, e.g. Phụ thu Tết 2027"},
+        **_SCOPE,
+        **_DATES,
+        **_PRICE,
+        replaces={
+            "type": "string",
+            "description": "name or #id of the current surcharge this one takes the place of",
+        },
+        **_LAST,
+    ),
+    _tool(
+        "remove_surcharge",
+        "End a surcharge.",
+        ["surcharge", "last_step"],
+        surcharge={"type": "string", "description": "name or #id"},
+        **_LAST,
+    ),
+    _tool(
+        "set_base_price",
+        "Change the normal price for every date. Give one of amount (may be negative), percent, "
+        "price.",
+        ["routes", "last_step"],
+        **_SCOPE,
+        **_PRICE,
+        **_LAST,
+    ),
+    _tool(
+        "trip_status",
+        "Price, seats left and closed or open for trips on one date.",
+        ["routes", "date"],
+        **_SCOPE,
+        date={"type": "string"},
+    ),
+    _tool("list_rules", "All closed dates and surcharges from today on.", []),
+    _tool("undo_last", "Undo the last change made in this chat.", []),
+]
+WRITES = {"close_trips", "open_trips", "add_surcharge", "remove_surcharge", "set_base_price"}
+
+
+def _price_rule(args: dict[str, Any]) -> actions.PriceRule:
+    # Some models send the unused ones as 0 or null.
+    given = {
+        k: args[k] for k in ("amount", "percent", "price") if args.get(k) not in (None, "", 0, "0")
+    }
+    if len(given) != 1:
+        raise AssistantError("Cần đúng một trong amount, percent, price.")
+    key, value = next(iter(given.items()))
+    try:
+        number = float(str(value).replace(",", "").replace("%", "").strip())
+    except ValueError:
+        raise AssistantError(f"{key} phải là số, ví dụ 50000.") from None
+    if key == "percent":
+        if not -90 <= number <= 300:
+            raise AssistantError("Phần trăm không hợp lý.")
+        return actions.PriceRule(percent=number)
+    return actions.PriceRule(**{key: int(number)})
+
+
+@dataclass
+class TurnState:
+    actions: list[AssistantAction] = field(default_factory=list)
+    tables: list[dict[str, Any]] = field(default_factory=list)
+    undone: list[str] = field(default_factory=list)
+
+
+class AssistantTools:
+    def __init__(
+        self,
+        db: AsyncSession,
+        settings: Settings,
+        *,
+        user_id: int,
+        message_id: int,
+        text: str,
+        confirm_mode: str,
+        undo_last: Callable[[], Awaitable[list[str]]],
+    ) -> None:
+        self._db = db
+        self._user_id = user_id
+        self._message_id = message_id
+        self._confirm_mode = confirm_mode
+        self._undo_last = undo_last
+        self._tz = payment_expiry._app_tz(settings)
+        self._catalog: Catalog | None = None
+        self._said_days = mentioned_days(text, self.today)
+        self._warned = self._doubtful = False
+        self.state = TurnState()
+
+    def now(self) -> datetime:
+        return datetime.now(self._tz)
+
+    @property
+    def today(self) -> date:
+        return self.now().date()
+
+    async def catalog(self) -> Catalog:
+        if self._catalog is None:
+            self._catalog = await load_catalog(self._db)
+        return self._catalog
+
+    def _dates(self, value: Any) -> list[Range]:
+        """The dates asked for, compared with the days the staff wrote."""
+        ranges = parse_dates(value, self.today)
+        self._doubtful = bool(self._said_days) and not any(
+            a <= day <= b for a, b in ranges for day in self._said_days
+        )
+        if self._doubtful and not self._warned:
+            self._warned = True
+            said = ", ".join(day_text(d) for d in sorted(self._said_days))
+            raise AssistantError(
+                f"Nhân viên nói ngày {said}, nhưng lệnh lại ghi {dates_text(ranges)}. "
+                "Sửa ngày rồi gọi lại; nếu chắc chắn đúng thì gọi lại y như cũ."
+            )
+        return ranges
+
+    async def call(self, name: str, raw_args: Any) -> tuple[str, bool]:
+        """(result for the model, whether the turn can end here without it)."""
+        try:
+            args = json.loads(raw_args or "{}") if isinstance(raw_args, str) else raw_args
+        except ValueError:
+            args = None
+        if not isinstance(args, dict):
+            return "LỖI: tham số không phải JSON hợp lệ", False
+        try:
+            # A failed tool leaves nothing half written behind.
+            async with self._db.begin_nested():
+                if name in WRITES:
+                    return await self._write(name, args), args.get("last_step") is True
+                if name == "trip_status":
+                    return await self._status(args), False
+                if name == "list_rules":
+                    return await self._rules(), False
+                if name == "undo_last":
+                    done = await self._undo_last()
+                    self.state.undone += done
+                    return "Đã hoàn tác: " + "; ".join(done), True
+        except AssistantError as exc:
+            return f"LỖI: {exc}", False
+        return f"LỖI: không có công cụ {name}", False
+
+    async def _plan(self, name: str, args: dict[str, Any]) -> actions.Plan:
+        catalog = await self.catalog()
+        if name == "remove_surcharge":
+            return await actions.plan_remove_surcharge(
+                self._db, catalog, str(args.get("surcharge") or ""), self.today
+            )
+        sel = select_trips(catalog, args)
+        if name == "set_base_price":
+            return await actions.plan_base_price(self._db, catalog, sel, _price_rule(args))
+        ranges = self._dates(args.get("dates"))
+        if name == "open_trips":
+            return await actions.plan_open(self._db, catalog, sel, ranges)
+        if name == "close_trips":
+            return await actions.plan_close(
+                self._db, catalog, sel, ranges, str(args.get("type") or "sold_out"), None
+            )
+        return await actions.plan_surcharge(
+            self._db,
+            catalog,
+            sel,
+            ranges,
+            _price_rule(args),
+            str(args.get("name") or "").strip() or "Phụ thu",
+            str(args.get("replaces") or "").strip() or None,
+            self.today,
+        )
+
+    async def _write(self, name: str, args: dict[str, Any]) -> str:
+        self._doubtful = False
+        plan = await self._plan(name, args)
+        ask = (
+            self._confirm_mode == "always"
+            or self._doubtful
+            or (self._confirm_mode != "never" and plan.big)
+        )
+        action = AssistantAction(
+            message_id=self._message_id,
+            user_id=self._user_id,
+            kind=plan.kind,
+            status="pending" if ask else "applied",
+            summary=plan.summary[:600],
+            card=plan.card,
+            tool_call={"name": name, "arguments": args},
+            payload=plan.payload,
+            undo=None if ask else await actions.apply(self._db, plan.kind, plan.payload),
+        )
+        self._db.add(action)
+        await self._db.flush()
+        self.state.actions.append(action)
+        if ask:
+            return f"CHỜ NHÂN VIÊN XÁC NHẬN: {plan.summary}"
+        return f"ĐÃ LÀM: {plan.summary}"
+
+    async def _status(self, args: dict[str, Any]) -> str:
+        catalog = await self.catalog()
+        sel = select_trips(catalog, args)
+        days = self._dates(as_list(args.get("date"))[:1])
+        day = days[0][0]
+        ids = [t.id for t in sel.trips]
+        blocks = await block_map(self._db, ids, day)
+        booked = {
+            i: int(q)
+            for i, q in await self._db.execute(
+                select(Booking.trip_id, func.sum(Booking.quantity))
+                .where(
+                    Booking.trip_id.in_(ids),
+                    Booking.booking_date == day,
+                    Booking.status.in_(COUNTED_STATUSES),
+                )
+                .group_by(Booking.trip_id)
+            )
+        }
+        title = f"Tình trạng {day_text(day)}"
+        if len(ids) > STATUS_TRIPS:
+            return self._status_by_route(title, sel.trips, blocks, booked)
+
+        now = self.now()
+        rows, lines = [], []
+        for t in sel.trips:
+            price = await calculate_breakdown(
+                self._db,
+                route_id=t.route_id,
+                trip_id=t.id,
+                base_unit_price=t.price,
+                travel_date=day,
+            )
+            left = max(0, t.seats - booked.get(t.id, 0))
+            block = blocks.get(t.id)
+            if block is not None:
+                state = f"đang khoá ({actions.BLOCK_NAMES.get(block.block_type, 'khoá')})"
+            elif day == now.date() and t.start <= now.time():
+                state = "đã chạy"
+            else:
+                state = f"còn {left}/{t.seats} chỗ"
+            value = f"{money(price['final_unit_price'])}, {state}"
+            rows.append({"label": f"{t.route} {t.start:%H:%M} {t.bus}", "value": value})
+            lines.append(f"#{t.id} {t.route} {t.start:%H:%M} {t.bus}: {value}")
+        self.state.tables.append({"title": title, "rows": rows, "more": 0})
+        return title + "\n" + "\n".join(lines)
+
+    def _status_by_route(
+        self, title: str, trips: list[TripRow], blocks: dict[int, TripBlock], booked: dict[int, int]
+    ) -> str:
+        groups: dict[int, list[TripRow]] = defaultdict(list)
+        for t in trips:
+            groups[t.route_id].append(t)
+        rows = []
+        for group in groups.values():
+            closed = sum(t.id in blocks for t in group)
+            left = sum(
+                max(0, t.seats - booked.get(t.id, 0)) for t in group if t.id not in blocks
+            )
+            value = f"{len(group)} chuyến, " + (f"khoá {closed}, " if closed else "")
+            rows.append({"label": group[0].route, "value": f"{value}còn {left} chỗ"})
+        self.state.tables.append(
+            {"title": title, "rows": rows[:TABLE_ROWS], "more": max(0, len(rows) - TABLE_ROWS)}
+        )
+        return title + "\n" + "\n".join(f"{r['label']}: {r['value']}" for r in rows)
+
+    async def _rules(self) -> str:
+        catalog = await self.catalog()
+        trips = catalog.by_id()
+        found = await self._db.scalars(
+            select(TripBlock)
+            .where(TripBlock.end_date >= self.today)
+            .order_by(TripBlock.start_date, TripBlock.id)
+        )
+        groups: dict[tuple[date, date, str], list[TripBlock]] = defaultdict(list)
+        for b in found:
+            groups[(max(b.start_date, self.today), b.end_date, b.block_type)].append(b)
+        closures = []
+        for (start, end, kind), rows in groups.items():
+            when = f"{dates_text([(start, end)])}, {actions.BLOCK_NAMES.get(kind, kind)}"
+            if any(b.trip_id is None for b in rows):
+                closures.append({"label": when, "value": "tất cả chuyến"})
+                continue
+            wanted = {b.trip_id for b in rows}
+            shown = describe([t for i, t in trips.items() if i in wanted], catalog)
+            if shown:
+                value = "; ".join(f"{r['label']} ({r['value']})" for r in shown[:6])
+                more = f"; và {len(shown) - 6} tuyến khác" if len(shown) > 6 else ""
+                closures.append({"label": when, "value": value + more})
+        surcharges = []
+        for rule in await actions.live_surcharges(self._db, self.today):
+            lines = await actions.surcharge_lines(self._db, rule, catalog)
+            value = "; ".join(f"{r['label']} {r['value']}" for r in lines[:6])
+            more = f"; và {len(lines) - 6} dòng khác" if len(lines) > 6 else ""
+            when = dates_text([(rule.start_date, rule.end_date)])
+            surcharges.append({"label": f"#{rule.id} {rule.name}, {when}", "value": value + more})
+        out = []
+        for title, rows in (("Lịch khoá", closures), ("Phụ thu", surcharges)):
+            self.state.tables.append(
+                {"title": title, "rows": rows[:TABLE_ROWS], "more": max(0, len(rows) - TABLE_ROWS)}
+            )
+            text = "\n".join(f"{r['label']}: {r['value']}" for r in rows[:TABLE_ROWS])
+            out.append(f"{title}:\n{text or 'không có'}")
+        return "\n".join(out)

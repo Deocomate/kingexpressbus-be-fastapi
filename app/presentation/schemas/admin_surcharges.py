@@ -10,6 +10,12 @@ class SurchargeRouteAmount(BaseModel):
     route_surcharge_amount: int = 0
 
 
+class SurchargeTripAmount(BaseModel):
+    trip_id: int
+    label: str
+    amount: int
+
+
 class SurchargeWrite(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     reason: str | None = None
@@ -31,5 +37,7 @@ class SurchargeOut(BaseModel):
     is_active: bool
     priority: int
     route_amounts: list[SurchargeRouteAmount] = Field(default_factory=list)
+    # Set by the staff assistant only; saving the form leaves them as they are.
+    trip_amounts: list[SurchargeTripAmount] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}

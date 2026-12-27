@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.persistence.models import (
     HolidaySurcharge,
     HolidaySurchargeRoute,
+    HolidaySurchargeTrip,
     Trip,
 )
 
@@ -36,10 +37,15 @@ async def calculate_breakdown(
     db: AsyncSession,
     *,
     route_id: int,
+    trip_id: int,
     base_unit_price: int,
     travel_date: date,
 ) -> dict[str, Any]:
-    """Every active overlapping rule contributes; route amounts stack on global."""
+    """Every active overlapping rule contributes; route amounts stack on global.
+
+    Amounts of single trips count as part of the route amount: bookings and the
+    price summary only know those two.
+    """
     base = max(0, int(base_unit_price))
     result = await db.execute(
         select(HolidaySurcharge)
@@ -72,6 +78,15 @@ async def calculate_breakdown(
         )
     )
     pivots = {p.holiday_surcharge_id: p.route_surcharge_amount for p in pivot_result.scalars()}
+    trip_result = await db.execute(
+        select(HolidaySurchargeTrip).where(
+            HolidaySurchargeTrip.trip_id == trip_id,
+            HolidaySurchargeTrip.holiday_surcharge_id.in_(rule_ids),
+        )
+    )
+    for p in trip_result.scalars():
+        rule_id = p.holiday_surcharge_id
+        pivots[rule_id] = int(pivots.get(rule_id, 0) or 0) + int(p.trip_surcharge_amount or 0)
 
     global_unit = 0
     route_unit = 0
@@ -123,6 +138,7 @@ async def resolve_effective_price(
     return await calculate_breakdown(
         db,
         route_id=trip.route_id,
+        trip_id=trip.id,
         base_unit_price=int(trip.price or 0),
         travel_date=booking_date,
     )

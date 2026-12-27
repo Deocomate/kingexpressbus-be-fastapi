@@ -94,6 +94,7 @@ async def search_trips(
         breakdown = await calculate_breakdown(
             db,
             route_id=route.id,
+            trip_id=trip.id,
             base_unit_price=int(trip.price or 0),
             travel_date=travel_date,
         )
@@ -159,6 +160,7 @@ async def get_trip_details(
     breakdown = await calculate_breakdown(
         db,
         route_id=route.id,
+        trip_id=trip.id,
         base_unit_price=int(trip.price or 0),
         travel_date=travel_date,
     )
