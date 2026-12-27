@@ -21,6 +21,7 @@ def _booking(**overrides):
         "trip_id": 3,
         "booking_date": (_utcnow() + timedelta(days=3)).date(),
         "quantity": 1,
+        "extra_tickets": [],
         "status": "pending",
         "payment_method": "cash_on_pickup",
         "payment_status": "unpaid",
@@ -56,8 +57,8 @@ def _db_for_untrash(booking, *, seats=30, booked=0):
     trip_result.one_or_none.return_value = SimpleNamespace(seat_count=seats, is_active=True)
     db = AsyncMock()
     db.execute = AsyncMock(side_effect=[booking_result, trip_result])
-    # start_time, block_type, booked qty, start_time (deadline)
-    db.scalar = AsyncMock(side_effect=[time(7, 0), None, booked, time(7, 0)])
+    # start_time, block_type, booked qty (main, extras), start_time (deadline)
+    db.scalar = AsyncMock(side_effect=[time(7, 0), None, booked, 0, time(7, 0)])
     return db
 
 

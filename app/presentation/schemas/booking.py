@@ -38,6 +38,29 @@ class BookingCreateIn(BaseModel):
         return self
 
 
+class ExtraTicketIn(BaseModel):
+    """Tickets of another cabin type leaving together with the main trip."""
+
+    trip_id: int
+    quantity: int = Field(ge=1)
+
+
+def _extra_quantities(items: list[ExtraTicketIn]) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for item in items:
+        out[item.trip_id] = out.get(item.trip_id, 0) + item.quantity
+    return out
+
+
+class ExtraTicketOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    trip_id: int
+    quantity: int
+    final_unit_price: int
+    bus_name: str
+
+
 class BookingOut(BaseModel):
     """Full booking — admin or signature-gated public success page."""
 
@@ -53,7 +76,9 @@ class BookingOut(BaseModel):
     customer_phone: str | None = None
     pickup_stop_id: int | None = None
     dropoff_stop_id: int
+    # The main ticket type; other types are in extra_tickets.
     quantity: int
+    extra_tickets: list[ExtraTicketOut] = []
     base_unit_price: int
     global_surcharge_unit: int
     route_surcharge_unit: int
@@ -168,7 +193,10 @@ class SepayCheckoutOut(BaseModel):
 
 
 class BookingAdminUpdateIn(BaseModel):
-    """Admin edit — customer/stop/quantity/notes only.
+    """Admin edit — customer, stops, tickets and notes.
+
+    trip_id / booking_date / extra_tickets: left out = unchanged; they can only
+    change while the booking is unpaid.
 
     status/payment_status/confirmed_at/payment_transaction_id are
     intentionally absent: those move only through the confirm/cancel/
@@ -185,6 +213,15 @@ class BookingAdminUpdateIn(BaseModel):
     quantity: int = Field(ge=1)
     notes: str | None = None
     hotel_pickup_address: str | None = None
+    trip_id: int | None = None
+    booking_date: date | None = None
+    extra_tickets: list[ExtraTicketIn] | None = None
+    # Email the customer the new trip and price (confirmed bookings only).
+    send_email: bool = False
+
+    @property
+    def extra_quantities(self) -> dict[int, int] | None:
+        return None if self.extra_tickets is None else _extra_quantities(self.extra_tickets)
 
 
 class BookingStatusUpdateIn(BaseModel):
@@ -218,6 +255,11 @@ class AdminBookingCreateIn(BookingCreateIn):
     issue_ticket: bool = False
     # Money already collected; only with issue_ticket.
     payment: BookingPaymentUpdateIn | None = None
+    extra_tickets: list[ExtraTicketIn] = []
+
+    @property
+    def extra_quantities(self) -> dict[int, int]:
+        return _extra_quantities(self.extra_tickets)
 
     @model_validator(mode="after")
     def payment_needs_issue_ticket(self) -> AdminBookingCreateIn:

@@ -17,57 +17,24 @@ from __future__ import annotations
 
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking import booking_notes as notes
 from app.application.booking import payment_expiry
 from app.application.booking.booking_shared import (
-    COUNTED_STATUSES,
     BookingError,
     BookingResult,
     EmailAction,
     _utcnow,
 )
-from app.application.booking.seats import available_seats
-from app.application.booking.trip_blocks import block_type_on
+from app.application.booking.booking_tickets import ensure_seats, ticket_lines
 from app.core.config import Settings
-from app.infrastructure.persistence.models import Booking, Bus, Trip
+from app.infrastructure.persistence.models import Booking, Trip
 
 RestoreMode = Literal["transfer", "cash"]
 
 NOTE_RESTORED_PREFIX = "[RESTORED]: "
-
-
-async def _seats_left(db: AsyncSession, booking: Booking) -> int:
-    trip_row = (
-        await db.execute(
-            select(Bus.seat_count, Trip.is_active)
-            .select_from(Trip)
-            .join(Bus, Trip.bus_id == Bus.id)
-            .where(Trip.id == booking.trip_id)
-            .with_for_update()
-        )
-    ).one_or_none()
-    if trip_row is None or not trip_row.is_active:
-        raise BookingError("Chuyến xe không còn hoạt động")
-    block_type = await block_type_on(db, booking.trip_id, booking.booking_date)
-    booked = int(
-        await db.scalar(
-            select(func.coalesce(func.sum(Booking.quantity), 0)).where(
-                Booking.trip_id == booking.trip_id,
-                Booking.booking_date == booking.booking_date,
-                Booking.status.in_(COUNTED_STATUSES),
-                Booking.id != booking.id,
-            )
-        )
-        or 0
-    )
-    return available_seats(
-        seat_count=int(trip_row.seat_count),
-        booked_quantity=booked,
-        block_type=block_type,
-    )
 
 
 async def restore_booking(
@@ -94,11 +61,9 @@ async def restore_booking(
         if departure <= now:
             raise BookingError("Chuyến đã khởi hành, không thể khôi phục vé")
 
-    left = await _seats_left(db, booking)
-    if booking.quantity > left:
-        raise BookingError(
-            f"Không đủ chỗ: vé cần {booking.quantity} chỗ, chuyến chỉ còn {left}"
-        )
+    await ensure_seats(
+        db, ticket_lines(booking), booking.booking_date, exclude_booking_id=booking.id
+    )
 
     paid = booking.payment_status == "paid"
     if paid:

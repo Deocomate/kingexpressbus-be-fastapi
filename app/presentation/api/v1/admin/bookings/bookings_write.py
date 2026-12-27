@@ -86,6 +86,7 @@ async def admin_create_booking(
             is_hotel_pickup=body.is_hotel_pickup,
             hotel_pickup_address=body.hotel_pickup_address,
             notes_text=body.notes,
+            extra_tickets=body.extra_quantities,
         )
         if body.issue_ticket:
             await booking_status.update_booking_status(
@@ -118,6 +119,7 @@ async def admin_create_booking(
 async def admin_update_booking(
     booking_id: int,
     body: BookingAdminUpdateIn,
+    background_tasks: BackgroundTasks,
     db: DbSession,
     settings: AppSettings,
     _admin: AdminUser,
@@ -141,10 +143,17 @@ async def admin_update_booking(
             quantity=body.quantity,
             notes_text=body.notes,
             hotel_pickup_address=body.hotel_pickup_address,
+            trip_id=body.trip_id,
+            booking_date=body.booking_date,
+            extra_tickets=body.extra_quantities,
         )
         await db.commit()
         await db.refresh(booking)
     except BookingError as exc:
         await db.rollback()
         raise HTTPException(exc.status_code, detail=exc.message) from exc
+    if body.send_email and booking.status == "confirmed" and booking.customer_email:
+        awaiting = booking.payment_method == "online_banking" and booking.payment_status != "paid"
+        kind = "payment_request" if awaiting else "approval"
+        background_tasks.add_task(bg_mail, booking.id, kind, settings)
     return booking_out(booking)

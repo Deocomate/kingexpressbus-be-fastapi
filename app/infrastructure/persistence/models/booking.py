@@ -13,9 +13,10 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.dialects.mysql import JSON
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.persistence.base import Base, TimestampMixin
+from app.infrastructure.persistence.models.booking_extra_ticket import BookingExtraTicket
 
 
 class Booking(Base, TimestampMixin):
@@ -80,3 +81,16 @@ class Booking(Base, TimestampMixin):
     deleted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     deleted_from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Other ticket types in the same booking; `quantity` is the main type only.
+    extra_tickets: Mapped[list[BookingExtraTicket]] = relationship(
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by=BookingExtraTicket.id,
+        passive_deletes=True,
+    )
+
+    @property
+    def ticket_count(self) -> int:
+        """Tickets of every type."""
+        return self.quantity + sum(e.quantity for e in self.extra_tickets)

@@ -1,20 +1,108 @@
-"""Admin booking field edits (customer/stop/quantity/notes — not status)."""
+"""Admin booking field edits (customer/stops/tickets/notes — not status)."""
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from datetime import date
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking import booking_notes as notes
 from app.application.booking.booking_creation import validate_stop_selections
-from app.application.booking.booking_shared import (
-    COUNTED_STATUSES,
-    BookingError,
-    _utcnow,
+from app.application.booking.booking_shared import BookingError, _utcnow
+from app.application.booking.booking_tickets import (
+    build_extra_tickets,
+    ensure_seats,
+    set_totals,
+    ticket_lines,
 )
-from app.application.booking.seats import available_seats
-from app.application.booking.trip_blocks import block_type_on
-from app.infrastructure.persistence.models import Booking, Bus, Trip
+from app.application.booking.payment_expiry import assign_payment_deadline
+from app.application.booking.pricing import resolve_effective_price
+from app.core.config import get_settings
+from app.infrastructure.persistence.models import Booking, Trip
+
+
+async def _change_tickets(
+    db: AsyncSession,
+    booking: Booking,
+    trip_id: int,
+    booking_date: date,
+    quantity: int,
+    extras: dict[int, int],
+) -> None:
+    """Move the booking to these tickets and recompute its price.
+
+    Types it already had on the same date keep the price the customer was
+    given; new ones, and every type on a new date, get today's price.
+    """
+    same_date = booking_date == booking.booking_date
+    old_quantity = dict(ticket_lines(booking)) if same_date else {}
+    await ensure_seats(
+        db,
+        [
+            (tid, count)
+            for tid, count in ((trip_id, quantity), *extras.items())
+            if count > old_quantity.get(tid, 0)
+        ],
+        booking_date,
+        exclude_booking_id=booking.id,
+    )
+
+    old_prices = {}
+    if same_date:
+        old_prices = {
+            x.trip_id: (x.base_unit_price, x.surcharge_unit, x.final_unit_price)
+            for x in booking.extra_tickets
+        }
+        old_prices[booking.trip_id] = (
+            booking.base_unit_price,
+            booking.global_surcharge_unit + booking.route_surcharge_unit,
+            booking.final_unit_price,
+        )
+
+    if not same_date or extras != {x.trip_id: x.quantity for x in booking.extra_tickets}:
+        new_extras = await build_extra_tickets(
+            db, main_trip_id=trip_id, booking_date=booking_date, wanted=extras
+        )
+        for x in new_extras:
+            if x.trip_id in old_prices:
+                x.base_unit_price, x.surcharge_unit, x.final_unit_price = old_prices[x.trip_id]
+        booking.extra_tickets = new_extras
+    elif trip_id != booking.trip_id:
+        # Same extras, other main type: still have to be cabins of one bus.
+        await build_extra_tickets(
+            db, main_trip_id=trip_id, booking_date=booking_date, wanted=extras
+        )
+
+    if not same_date or trip_id != booking.trip_id:
+        old_start = await db.scalar(select(Trip.start_time).where(Trip.id == booking.trip_id))
+        price = await resolve_effective_price(db, trip_id=trip_id, booking_date=booking_date)
+        booking.surcharge_reason_snapshot = price.get("surcharge_reason_snapshot")
+        booking.base_unit_price = int(price["base_unit_price"])
+        booking.global_surcharge_unit = int(price["global_surcharge_unit"])
+        booking.route_surcharge_unit = int(price["route_surcharge_unit"])
+        booking.final_unit_price = int(price["final_unit_price"])
+        if trip_id in old_prices:
+            base, surcharge, final = old_prices[trip_id]
+            booking.base_unit_price = base
+            booking.global_surcharge_unit = 0
+            booking.route_surcharge_unit = surcharge
+            booking.final_unit_price = final
+        booking.trip_id = trip_id
+        booking.booking_date = booking_date
+        new_start = await db.scalar(select(Trip.start_time).where(Trip.id == trip_id))
+        if (
+            booking.status == "confirmed"
+            and booking.payment_method == "online_banking"
+            and (not same_date or new_start != old_start)
+        ):
+            # The transfer deadline depends on the departure: a fresh one from
+            # now, or moving to an earlier bus could cancel the booking at once.
+            booking.confirmed_at = _utcnow()
+            await assign_payment_deadline(db, booking, get_settings())
+
+    booking.quantity = quantity
+    set_totals(booking)
 
 
 async def update_booking_fields(
@@ -29,14 +117,21 @@ async def update_booking_fields(
     quantity: int,
     notes_text: str | None,
     hotel_pickup_address: str | None = None,
+    trip_id: int | None = None,
+    booking_date: date | None = None,
+    extra_tickets: dict[int, int] | None = None,
 ) -> Booking:
-    """Admin edit — customer/stop/quantity/notes only.
+    """Admin edit — customer, stops, tickets and notes.
+
+    ``trip_id`` (another bus type or time), ``booking_date`` and
+    ``extra_tickets`` (trip id -> quantity) change only while nothing has been
+    collected; None keeps them as they are.
 
     status/payment_status/confirmed_at/payment_transaction_id are deliberately
     excluded (see plan.md price-authority decision + phase-8 spec) — those
     move only through the confirm/cancel/complete/status action endpoints so
     the mail + confirmed_at + refund-note side effects always fire. Price is
-    server-recomputed from the existing final_unit_price * new quantity, never
+    server-recomputed (see _change_tickets), never
     accepted from the client, matching the create-path price authority rule.
 
     pickup_stop_id=None means hotel pickup: `notes` is the sole storage for
@@ -57,52 +152,31 @@ async def update_booking_fields(
     if pickup_stop_id is None and not (hotel_pickup_address and hotel_pickup_address.strip()):
         raise BookingError("Hotel pickup address is required")
 
+    trip_id = trip_id or booking.trip_id
+    booking_date = booking_date or booking.booking_date
+    current_extras = {x.trip_id: x.quantity for x in booking.extra_tickets}
+    extras = current_extras if extra_tickets is None else extra_tickets
+    tickets_changed = (trip_id, booking_date, extras) != (
+        booking.trip_id,
+        booking.booking_date,
+        current_extras,
+    )
+    if tickets_changed and booking.payment_status == "paid":
+        raise BookingError(
+            "Vé đã thu tiền, không đổi được loại vé hay ngày đi. "
+            "Chuyển về Chưa thu trước rồi sửa."
+        )
+
     await validate_stop_selections(
         db,
-        trip_id=booking.trip_id,
+        trip_id=trip_id,
         is_hotel_pickup=pickup_stop_id is None,
         pickup_stop_id=pickup_stop_id,
         dropoff_stop_id=dropoff_stop_id,
     )
 
-    if quantity != booking.quantity:
-        trip_row = (
-            await db.execute(
-                select(Bus.seat_count, Trip.is_active)
-                .select_from(Trip)
-                .join(Bus, Trip.bus_id == Bus.id)
-                .where(Trip.id == booking.trip_id)
-                .with_for_update()
-            )
-        ).one_or_none()
-        if trip_row is None or not trip_row.is_active:
-            raise BookingError("Trip not found or inactive")
-        block_type = await block_type_on(db, booking.trip_id, booking.booking_date)
-        other_booked_qty = int(
-            await db.scalar(
-                select(func.coalesce(func.sum(Booking.quantity), 0))
-                .where(
-                    Booking.trip_id == booking.trip_id,
-                    Booking.booking_date == booking.booking_date,
-                    Booking.status.in_(COUNTED_STATUSES),
-                    Booking.id != booking_id,
-                )
-                .with_for_update()
-            )
-            or 0
-        )
-        avail = available_seats(
-            seat_count=int(trip_row.seat_count),
-            booked_quantity=other_booked_qty,
-            block_type=block_type,
-        )
-        if quantity > avail:
-            raise BookingError(f"Not enough seats: requested {quantity}, available {avail}")
-        booking.total_surcharge_amount = booking.route_surcharge_unit * quantity + (
-            booking.global_surcharge_unit * quantity
-        )
-        booking.total_price = booking.final_unit_price * quantity
-        booking.quantity = quantity
+    if tickets_changed or quantity != booking.quantity:
+        await _change_tickets(db, booking, trip_id, booking_date, quantity, extras)
 
     customer_notes = notes.strip_user_text(notes_text)
     if pickup_stop_id is None:

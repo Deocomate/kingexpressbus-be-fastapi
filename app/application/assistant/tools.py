@@ -33,11 +33,11 @@ from app.application.assistant.scope import (
 )
 from app.application.assistant.trace import Step, Trace
 from app.application.booking import payment_expiry
-from app.application.booking.booking_shared import COUNTED_STATUSES
+from app.application.booking.booking_tickets import sold_seats
 from app.application.booking.pricing import calculate_breakdown
 from app.application.booking.trip_blocks import block_map
 from app.core.config import Settings
-from app.infrastructure.persistence.models import AssistantAction, Booking, TripBlock
+from app.infrastructure.persistence.models import AssistantAction, TripBlock
 
 STATUS_TRIPS = 40
 TABLE_ROWS = 60
@@ -365,16 +365,13 @@ class AssistantTools:
         ids = [t.id for t in sel.trips]
         self._log(f"Đọc giá, vé đã đặt và lịch khoá của {len(ids)} chuyến, {day_text(day)}")
         blocks = await block_map(self._db, ids, day)
+        sold = sold_seats()
         booked = {
             i: int(q)
             for i, q in await self._db.execute(
-                select(Booking.trip_id, func.sum(Booking.quantity))
-                .where(
-                    Booking.trip_id.in_(ids),
-                    Booking.booking_date == day,
-                    Booking.status.in_(COUNTED_STATUSES),
-                )
-                .group_by(Booking.trip_id)
+                select(sold.c.trip_id, func.sum(sold.c.quantity))
+                .where(sold.c.trip_id.in_(ids), sold.c.booking_date == day)
+                .group_by(sold.c.trip_id)
             )
         }
         title = f"Tình trạng {day_text(day)}"

@@ -18,18 +18,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.catalog import hotel_pickup
 from app.application.booking import booking_notes as notes
 from app.application.booking.booking_shared import (
-    COUNTED_STATUSES,
     BookingError,
     PriceChangedError,
     _utcnow,
 )
+from app.application.booking.booking_tickets import (
+    build_extra_tickets,
+    seats_left,
+    set_totals,
+)
 from app.application.booking.pricing import resolve_effective_price
-from app.application.booking.seats import available_seats
 from app.application.booking.trip_blocks import block_type_on
 from app.core.config import get_settings
 from app.infrastructure.persistence.models import (
     Booking,
-    Bus,
     Route,
     RouteStop,
     Trip,
@@ -140,8 +142,12 @@ async def create_booking(
     hotel_pickup_address: str | None = None,
     notes_text: str | None = None,
     user_id: int | None = None,
+    extra_tickets: dict[int, int] | None = None,
 ) -> Booking:
-    """Create pending booking. Rejects price mismatch before taking locks."""
+    """Create pending booking. Rejects price mismatch before taking locks.
+
+    ``extra_tickets``: trip id -> quantity of other cabin types (staff only).
+    """
     if payment_method not in ("cash_on_pickup", "online_banking"):
         raise BookingError("Invalid payment method")
     if payment_method == "online_banking":
@@ -164,7 +170,12 @@ async def create_booking(
         raise BookingError("Pickup stop is required unless hotel pickup")
 
     breakdown = await resolve_effective_price(db, trip_id=trip_id, booking_date=booking_date)
-    server_total = int(breakdown["final_unit_price"]) * quantity
+    extras = await build_extra_tickets(
+        db, main_trip_id=trip_id, booking_date=booking_date, wanted=extra_tickets or {}
+    )
+    server_total = int(breakdown["final_unit_price"]) * quantity + sum(
+        e.final_unit_price * e.quantity for e in extras
+    )
     if int(total_price) != server_total:
         logger.warning(
             "Client submitted booking total differs from server calculation",
@@ -186,47 +197,18 @@ async def create_booking(
             server_total=server_total,
         )
 
-    # Capacity transaction with locks
-    trip_row = (
-        await db.execute(
-            select(Bus.seat_count, Trip.is_active)
-            .select_from(Trip)
-            .join(Bus, Trip.bus_id == Bus.id)
-            .where(Trip.id == trip_id)
-            .with_for_update()
-        )
-    ).one_or_none()
-    if trip_row is None or not trip_row.is_active:
-        raise BookingError("Trip not found or inactive")
-
-    block_type = await block_type_on(db, trip_id, booking_date)
-    if block_type in ("sold_out", "off_day"):
-        raise BookingError("Trip is blocked for this date")
-
-    booked_qty = int(
-        await db.scalar(
-            select(func.coalesce(func.sum(Booking.quantity), 0))
-            .where(
-                Booking.trip_id == trip_id,
-                Booking.booking_date == booking_date,
-                Booking.status.in_(COUNTED_STATUSES),
+    # Capacity transaction with locks, in id order like `ensure_seats`.
+    lines = [(trip_id, quantity), *((e.trip_id, e.quantity) for e in extras)]
+    for line_trip_id, line_quantity in sorted(lines):
+        if await block_type_on(db, line_trip_id, booking_date) in ("sold_out", "off_day"):
+            raise BookingError("Trip is blocked for this date")
+        if line_quantity > await seats_left(db, line_trip_id, booking_date):
+            # Customer-facing: never reveal how many seats are left (see
+            # docs/business-rules.md "Seat availability is never shown as a count").
+            raise BookingError(
+                "Chuyến xe không còn đủ chỗ cho số vé đã chọn. "
+                "Vui lòng giảm số vé hoặc chọn chuyến khác."
             )
-            .with_for_update()
-        )
-        or 0
-    )
-    avail = available_seats(
-        seat_count=int(trip_row.seat_count),
-        booked_quantity=booked_qty,
-        block_type=block_type,
-    )
-    if quantity > avail:
-        # Customer-facing: never reveal how many seats are left (see
-        # docs/business-rules.md "Seat availability is never shown as a count").
-        raise BookingError(
-            "Chuyến xe không còn đủ chỗ cho số vé đã chọn. "
-            "Vui lòng giảm số vé hoặc chọn chuyến khác."
-        )
 
     customer_notes = notes.strip_user_text(notes_text)
     final_pickup: int | None = pickup_stop_id
@@ -256,8 +238,6 @@ async def create_booking(
         global_surcharge_unit=int(breakdown["global_surcharge_unit"]),
         route_surcharge_unit=int(breakdown["route_surcharge_unit"]),
         final_unit_price=int(breakdown["final_unit_price"]),
-        total_surcharge_amount=int(breakdown["total_surcharge_unit"]) * quantity,
-        total_price=server_total,
         surcharge_reason_snapshot=breakdown.get("surcharge_reason_snapshot"),
         status="pending",
         payment_method=payment_method,
@@ -265,7 +245,9 @@ async def create_booking(
         notes=booking_notes_value,
         created_at=now,
         updated_at=now,
+        extra_tickets=extras,
     )
+    set_totals(booking)
     db.add(booking)
     await db.flush()
     await db.refresh(booking)

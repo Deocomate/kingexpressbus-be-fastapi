@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.persistence.models import (
     Booking,
+    BookingExtraTicket,
     Bus,
     District,
     Province,
@@ -42,12 +43,18 @@ def assert_none(count: int, label: str = "") -> None:
     raise DeleteBlockedError(message, count)
 
 
+def _uses_trip(trip_id):
+    """The booking has tickets on this trip, as its main type or as an extra."""
+    return or_(Booking.trip_id == trip_id, BookingExtraTicket.trip_id == trip_id)
+
+
 async def bus_booking_count(db: AsyncSession, bus_id: int) -> int:
     return int(
         await db.scalar(
-            select(func.count())
+            select(func.count(distinct(Booking.id)))
             .select_from(Booking)
-            .join(Trip, Booking.trip_id == Trip.id)
+            .outerjoin(BookingExtraTicket)
+            .join(Trip, _uses_trip(Trip.id))
             .where(Trip.bus_id == bus_id)
         )
         or 0
@@ -69,7 +76,10 @@ async def route_booking_count(db: AsyncSession, route_id: int) -> int:
 async def trip_booking_count(db: AsyncSession, trip_id: int) -> int:
     return int(
         await db.scalar(
-            select(func.count()).select_from(Booking).where(Booking.trip_id == trip_id)
+            select(func.count(distinct(Booking.id)))
+            .select_from(Booking)
+            .outerjoin(BookingExtraTicket)
+            .where(_uses_trip(trip_id))
         )
         or 0
     )

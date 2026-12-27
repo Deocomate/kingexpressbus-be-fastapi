@@ -9,6 +9,7 @@ from app.infrastructure.persistence.models.assistant import (
     AssistantSettings,
 )
 from app.infrastructure.persistence.models.booking import Booking
+from app.infrastructure.persistence.models.booking_extra_ticket import BookingExtraTicket
 from app.infrastructure.persistence.models.fleet import Bus, BusService, bus_bus_service
 from app.infrastructure.persistence.models.hotel import Hotel, HotelBooking, HotelRoom
 from app.infrastructure.persistence.models.location import (
@@ -47,6 +48,7 @@ __all__ = [
     "AssistantSession",
     "AssistantSettings",
     "Booking",
+    "BookingExtraTicket",
     "Bus",
     "BusService",
     "District",

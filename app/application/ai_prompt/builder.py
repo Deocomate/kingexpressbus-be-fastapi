@@ -15,12 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.ai_prompt.rules import DEFAULT_HOUSE_RULES, RULES, USE_CASES
 from app.application.booking import payment_expiry
-from app.application.booking.booking_shared import COUNTED_STATUSES
+from app.application.booking.booking_tickets import sold_seats
 from app.core.config import Settings
 from app.infrastructure.payments import sepay
 from app.infrastructure.persistence.models import (
     AiPromptSettings,
-    Booking,
     Bus,
     HolidaySurcharge,
     HolidaySurchargeRoute,
@@ -247,15 +246,15 @@ async def _few_seats(
     db: AsyncSession, now: datetime, trips: list[tuple[Trip, Bus]], names: dict[int, str]
 ) -> list[str]:
     today = now.date()
+    sold = sold_seats()
     booked = await db.execute(
-        select(Booking.trip_id, Booking.booking_date, func.sum(Booking.quantity))
+        select(sold.c.trip_id, sold.c.booking_date, func.sum(sold.c.quantity))
         .where(
-            Booking.booking_date >= today,
-            Booking.booking_date <= today + timedelta(days=SEATS_DAYS),
-            Booking.status.in_(COUNTED_STATUSES),
+            sold.c.booking_date >= today,
+            sold.c.booking_date <= today + timedelta(days=SEATS_DAYS),
         )
-        .group_by(Booking.trip_id, Booking.booking_date)
-        .order_by(Booking.booking_date)
+        .group_by(sold.c.trip_id, sold.c.booking_date)
+        .order_by(sold.c.booking_date)
     )
     by_id = {t.id: (t, b) for t, b in trips if t.route_id in names}
     out = []

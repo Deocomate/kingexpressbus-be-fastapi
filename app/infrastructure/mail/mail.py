@@ -48,6 +48,17 @@ def _copyright_year(settings: Settings) -> int:
         return datetime.now().year
 
 
+def _ticket_types(booking: Booking, model_name: str | None, bus_name: str | None) -> str:
+    """"VIP Cabin Double 22", or "2 × … + 1 × …" when the booking mixes types."""
+    main = ticket_type(model_name, bus_name)
+    if not booking.extra_tickets:
+        return main
+    parts = [(booking.quantity, main)] + [
+        (e.quantity, ticket_type(e.bus_model_name, e.bus_name)) for e in booking.extra_tickets
+    ]
+    return " + ".join(f"{count} × {name}" for count, name in parts)
+
+
 async def prepare_mail_details(
     db: AsyncSession,
     booking_id: int,
@@ -145,8 +156,8 @@ async def prepare_mail_details(
         "customer_display": customer_display(name, phone),
         "booking_date": booking.booking_date.isoformat(),
         "booking_date_display": format_booking_date(booking.booking_date),
-        "quantity": booking.quantity,
-        "quantity_label": quantity_label(booking.quantity),
+        "quantity": booking.ticket_count,
+        "quantity_label": quantity_label(booking.ticket_count),
         "total_price": booking.total_price,
         "total_price_display": format_vnd(booking.total_price),
         "status": booking.status,
@@ -167,7 +178,7 @@ async def prepare_mail_details(
         "start_time": str(row.start_time)[:5] if row.start_time else "",
         "bus_name": row.bus_name,
         "bus_model_name": row.bus_model_name,
-        "ticket_type": ticket_type(row.bus_model_name, row.bus_name),
+        "ticket_type": _ticket_types(booking, row.bus_model_name, row.bus_name),
         "pickup_info": pickup_info,
         "dropoff_info": f"{row.dropoff_name} - {row.dropoff_address or ''}".rstrip(" -"),
         "web_title": (profile.title if profile else None) or settings.app_name,

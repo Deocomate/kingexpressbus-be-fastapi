@@ -13,12 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking import payment_expiry
-from app.application.booking.booking_restore import _seats_left
 from app.application.booking.booking_shared import (
     COUNTED_STATUSES,
     BookingError,
     _utcnow,
 )
+from app.application.booking.booking_tickets import ensure_seats, ticket_lines
 from app.core.config import Settings
 from app.infrastructure.persistence.models import Booking, Trip
 
@@ -70,12 +70,12 @@ async def untrash_booking(
             ) <= now:
                 status = "cancelled"
         if status != "cancelled":
-            left = await _seats_left(db, booking)
-            if booking.quantity > left:
-                raise BookingError(
-                    f"Không đủ chỗ để khôi phục: vé cần {booking.quantity} chỗ, "
-                    f"chuyến chỉ còn {left}"
-                )
+            await ensure_seats(
+                db,
+                ticket_lines(booking),
+                booking.booking_date,
+                exclude_booking_id=booking.id,
+            )
 
     booking.status = status
     booking.deleted_at = None

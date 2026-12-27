@@ -22,6 +22,7 @@ def _booking(**overrides):
         "trip_id": 3,
         "booking_date": (_utcnow() + timedelta(days=3)).date(),
         "quantity": 2,
+        "extra_tickets": [],
         "status": "cancelled",
         "payment_method": "online_banking",
         "payment_status": "unpaid",
@@ -42,8 +43,8 @@ def _db(booking, *, seats=30, booked=0, start=time(11, 0), active=True):
     trip_result.one_or_none.return_value = SimpleNamespace(seat_count=seats, is_active=active)
     db = AsyncMock()
     db.execute = AsyncMock(side_effect=[booking_result, trip_result])
-    # start_time, block_type, booked qty, start_time (deadline)
-    db.scalar = AsyncMock(side_effect=[start, None, booked, start])
+    # start_time, block_type, booked qty (main, extras), start_time (deadline)
+    db.scalar = AsyncMock(side_effect=[start, None, booked, 0, start])
     return db
 
 

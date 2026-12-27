@@ -8,11 +8,11 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.booking.booking_tickets import sold_seats
 from app.application.booking.pricing import calculate_breakdown
 from app.application.booking.seats import available_seats
 from app.application.booking.trip_blocks import block_map
 from app.infrastructure.persistence.models import (
-    Booking,
     Bus,
     Province,
     Route,
@@ -29,14 +29,11 @@ async def _booked_map(
 ) -> dict[int, int]:
     if not trip_ids:
         return {}
+    sold = sold_seats()
     result = await db.execute(
-        select(Booking.trip_id, func.coalesce(func.sum(Booking.quantity), 0))
-        .where(
-            Booking.trip_id.in_(trip_ids),
-            Booking.booking_date == travel_date,
-            Booking.status.in_(("pending", "confirmed", "completed")),
-        )
-        .group_by(Booking.trip_id)
+        select(sold.c.trip_id, func.sum(sold.c.quantity))
+        .where(sold.c.trip_id.in_(trip_ids), sold.c.booking_date == travel_date)
+        .group_by(sold.c.trip_id)
     )
     return {int(tid): int(qty) for tid, qty in result.all()}
 

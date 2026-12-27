@@ -29,9 +29,8 @@ from app.application.assistant.scope import (
     money,
     subtract,
 )
-from app.application.booking.booking_shared import COUNTED_STATUSES
+from app.application.booking.booking_tickets import sold_seats
 from app.infrastructure.persistence.models import (
-    Booking,
     HolidaySurcharge,
     HolidaySurchargeRoute,
     HolidaySurchargeTrip,
@@ -110,13 +109,12 @@ def count_text(sel: Selection) -> str:
 
 
 async def _booked(db: AsyncSession, trip_ids: list[int], ranges: list[Range]) -> int:
+    sold = sold_seats()
     return int(
         await db.scalar(
-            select(func.coalesce(func.sum(Booking.quantity), 0)).where(
-                Booking.trip_id.in_(trip_ids),
-                Booking.status.in_(COUNTED_STATUSES),
-                Booking.deleted_at.is_(None),
-                or_(*(Booking.booking_date.between(a, b) for a, b in ranges)),
+            select(func.coalesce(func.sum(sold.c.quantity), 0)).where(
+                sold.c.trip_id.in_(trip_ids),
+                or_(*(sold.c.booking_date.between(a, b) for a, b in ranges)),
             )
         )
         or 0

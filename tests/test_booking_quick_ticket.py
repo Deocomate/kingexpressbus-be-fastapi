@@ -5,9 +5,12 @@ from __future__ import annotations
 from datetime import time
 from uuid import uuid4
 
+import pytest
 import pytest_asyncio
 from sqlalchemy import delete
 
+from app.core.config import get_settings
+from app.infrastructure.mail.mail import prepare_mail_details
 from app.infrastructure.persistence.models import (
     Booking,
     Bus,
@@ -146,3 +149,153 @@ async def test_trip_picker_tells_same_time_trips_apart(admin_client, body) -> No
                 delete(Trip).where(Trip.route_id == route_id, Trip.id != body["trip_id"])
             )
             await db.commit()
+
+
+@pytest_asyncio.fixture
+async def others(body):
+    """Trips next to the double cabin: single cabin, same time; sleeper; late single."""
+    async with AsyncSessionLocal() as db:
+        main = await db.get(Trip, body["trip_id"])
+        single = Bus(name="VIP 22 cabin single", model_name="Cabin Single", seat_count=3)
+        sleeper = Bus(name="Sleeper", model_name="Sleeper Bus", seat_count=40)
+        db.add_all([single, sleeper])
+        await db.flush()
+        trips = [
+            Trip(
+                bus_id=bus.id, route_id=main.route_id, start_time=start,
+                end_time=main.end_time, price=price,
+            )
+            for bus, start, price in (
+                (single, time(21, 32), 200000),
+                (sleeper, time(21, 30), 150000),
+                (single, time(23, 0), 210000),
+            )
+        ]
+        db.add_all(trips)
+        await db.commit()
+    yield [t.id for t in trips]
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(Trip).where(Trip.id.in_([t.id for t in trips])))
+        await db.execute(delete(Bus).where(Bus.id.in_([single.id, sleeper.id])))
+        await db.commit()
+
+
+def _edit(body, **changes):
+    keep = ("customer_name", "customer_phone", "pickup_stop_id", "dropoff_stop_id", "quantity")
+    return {**{k: body[k] for k in keep}, **changes}
+
+
+async def _create_mixed(client, body, single):
+    r = await client.post(
+        URL,
+        json={
+            **body,
+            "total_price": 800000,
+            "extra_tickets": [{"trip_id": single, "quantity": 1}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_two_double_cabins_and_one_single(admin_client, body, others) -> None:
+    single, sleeper, late = others
+    out = await _create_mixed(admin_client, body, single)
+    assert (out["quantity"], out["total_price"]) == (2, 800000)
+    assert out["extra_tickets"] == [{
+        "trip_id": single, "quantity": 1, "final_unit_price": 200000,
+        "bus_name": "VIP 22 cabin single",
+    }]
+    # The extra ticket holds a seat of the single cabin trip (3 seats).
+    detail = await admin_client.get(f"/api/v1/public/trips/{single}", params={"date": "2031-03-04"})
+    assert detail.json()["available_seats"] == 2
+    full = await admin_client.post(
+        URL, json={**body, "trip_id": single, "quantity": 3, "total_price": 600000}
+    )
+    assert full.status_code == 422, full.text
+    # A trip that only has extra tickets cannot be deleted either.
+    assert (await admin_client.delete(f"/api/v1/admin/trips/{single}")).status_code == 409
+    async with AsyncSessionLocal() as db:
+        d = await prepare_mail_details(db, out["id"], get_settings())
+    assert d["ticket_type"] == "2 × Cabin + 1 × Cabin Single"
+    assert d["quantity_label"].startswith("3 ")
+
+
+async def test_only_cabins_leaving_together_can_be_mixed(admin_client, body, others) -> None:
+    for trip_id, price in ((others[1], 150000), (others[2], 210000), (body["trip_id"], 300000)):
+        r = await admin_client.post(
+            URL,
+            json={
+                **body,
+                "total_price": 600000 + price,
+                "extra_tickets": [{"trip_id": trip_id, "quantity": 1}],
+            },
+        )
+        assert r.status_code == 422, r.text
+
+
+async def test_edit_changes_type_date_and_extras(admin_client, body, others) -> None:
+    single, sleeper, _late = others
+    r = await admin_client.post(URL, json=body)
+    url = f"{URL}/{r.json()['id']}"
+    # Add a single cabin, then swap: the kept type keeps the price given first.
+    async with AsyncSessionLocal() as db:
+        (await db.get(Trip, body["trip_id"])).price = 999000
+        await db.commit()
+    extra = [{"trip_id": single, "quantity": 1}]
+    r = await admin_client.put(url, json=_edit(body, extra_tickets=extra))
+    assert (r.status_code, r.json()["total_price"]) == (200, 800000), r.text
+    # Clients that do not know about ticket types leave them alone.
+    r = await admin_client.put(url, json=_edit(body))
+    assert (r.json()["total_price"], len(r.json()["extra_tickets"])) == (800000, 1)
+    swapped = _edit(
+        body, trip_id=single, quantity=2,
+        extra_tickets=[{"trip_id": body["trip_id"], "quantity": 1}],
+    )
+    r = await admin_client.put(url, json=swapped)
+    assert (r.json()["trip_id"], r.json()["total_price"]) == (single, 700000), r.text
+    # Another type and date: today's price.
+    r = await admin_client.put(
+        url, json=_edit(body, trip_id=sleeper, booking_date="2031-03-05", extra_tickets=[])
+    )
+    out = r.json()
+    assert (out["trip_id"], out["booking_date"], out["total_price"], out["extra_tickets"]) == (
+        sleeper, "2031-03-05", 300000, [],
+    )
+
+
+async def test_edit_never_overbooks_and_needs_unpaid(admin_client, body, others) -> None:
+    single = others[0]
+    out = await _create_mixed(admin_client, body, single)
+    url = f"{URL}/{out['id']}"
+    too_many = [{"trip_id": single, "quantity": 4}]
+    r = await admin_client.put(url, json=_edit(body, extra_tickets=too_many))
+    assert r.status_code == 422 and "Không đủ chỗ" in r.text
+    await admin_client.patch(f"{url}/payment", json={"payment_status": "paid"})
+    r = await admin_client.put(url, json=_edit(body, extra_tickets=[]))
+    assert r.status_code == 422 and "đã thu tiền" in r.text
+    # Contact details stay editable.
+    r = await admin_client.put(
+        url, json=_edit(body, customer_name="Bob", extra_tickets=[{"trip_id": single, "quantity": 1}])
+    )
+    assert (r.status_code, r.json()["customer_name"]) == (200, "Bob"), r.text
+
+
+@pytest.mark.parametrize("send", [True, False])
+async def test_edit_emails_only_when_asked(admin_client, body, monkeypatch, send) -> None:
+    mails = []
+
+    async def _mail(*args):
+        mails.append(args[1])
+
+    async def _contact(*_args, email, phone, **_kwargs):
+        return email, phone
+
+    monkeypatch.setattr(bookings_write, "bg_mail", _mail)
+    monkeypatch.setattr(bookings_write, "_validated_contact", _contact)
+    out = (await admin_client.post(URL, json=body)).json()
+    r = await admin_client.put(
+        f"{URL}/{out['id']}", json=_edit(body, customer_email="ann@example.com", send_email=send)
+    )
+    assert r.status_code == 200, r.text
+    assert mails == (["approval"] if send else [])
