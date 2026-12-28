@@ -28,7 +28,8 @@ Trang chat hiện ngay ảnh vé và lời cảm ơn để gửi khách. Khứ h
 - Nhiều chuyến hoặc nhiều điểm cùng khớp thì báo lỗi kèm lựa chọn, không tự đoán.
 - Không nói điểm đón / trả: lấy điểm được đặt nhiều nhất trên tuyến trong 180 ngày và ghi rõ trên
   thẻ. Chưa có dữ liệu thì hỏi.
-- Chờ bấm Xác nhận khi số đó đã có vé cùng tuyến cùng ngày, hoặc chuyến hôm nay đã chạy.
+- Chờ bấm Xác nhận khi chuyến đang khoá, số đó đã có vé cùng tuyến cùng ngày, hoặc chuyến hôm
+  nay đã chạy. Chuyến khoá vẫn phải còn đủ ghế thật.
 - Đặt cọc và giá thoả thuận chưa thu nằm ở ghi chú nội bộ; giá vé luôn theo hệ thống.
 - Hoàn tác đưa vé vào thùng rác, bị từ chối nếu vé đã đổi trạng thái hoặc đã thu tiền sau đó.
 

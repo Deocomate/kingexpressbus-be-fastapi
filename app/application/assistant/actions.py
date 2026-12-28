@@ -16,6 +16,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.assistant.scope import (
+    BLOCK_NAMES,
     AssistantError,
     Catalog,
     Plan,
@@ -48,7 +49,6 @@ MAX_BLOCK_ROWS = 4000
 MIN_PRICE, MAX_PRICE = 10_000, 20_000_000
 MIN_AMOUNT, MAX_AMOUNT = 1_000, 5_000_000
 
-BLOCK_NAMES = {"sold_out": "hết vé", "off_day": "nghỉ chạy"}
 
 
 @dataclass

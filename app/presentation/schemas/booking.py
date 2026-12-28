@@ -253,6 +253,8 @@ class AdminBookingCreateIn(BookingCreateIn):
     """
 
     issue_ticket: bool = False
+    # The trip is closed on this date and staff chose to sell it anyway.
+    allow_blocked: bool = False
     # Money already collected; only with issue_ticket.
     payment: BookingPaymentUpdateIn | None = None
     extra_tickets: list[ExtraTicketIn] = []

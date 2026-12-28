@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.assistant.scope import (
+    BLOCK_NAMES,
     AssistantError,
     Catalog,
     Plan,
@@ -84,7 +85,7 @@ def _lines(value: Any) -> list[tuple[str, int]]:
 
 
 async def _seats_left(db: AsyncSession, trips: list[TripRow], day: date) -> dict[int, int]:
-    """Free seats per trip; 0 for a closed trip."""
+    """Free seats per trip, whether or not it is closed for sale."""
     ids = [t.id for t in trips]
     sold = sold_seats()
     booked = {
@@ -95,13 +96,13 @@ async def _seats_left(db: AsyncSession, trips: list[TripRow], day: date) -> dict
             .group_by(sold.c.trip_id)
         )
     }
-    closed = await block_map(db, ids, day)
-    return {t.id: 0 if t.id in closed else max(0, t.seats - booked.get(t.id, 0)) for t in trips}
+    return {t.id: max(0, t.seats - booked.get(t.id, 0)) for t in trips}
 
 
 async def _find_trip(
     db: AsyncSession, catalog: Catalog, args: dict[str, Any], bus: str, quantity: int, day: date
-) -> TripRow:
+) -> tuple[TripRow, str | None]:
+    """The trip, and the kind of block if it is closed for sale that day."""
     route = str(args.get("route") or "").strip()
     if "*" in route:
         raise AssistantError("Vé cần đúng một tuyến, viết dạng “Điểm đi - Điểm đến”.")
@@ -116,19 +117,16 @@ async def _find_trip(
             f"Có {len(kinds)} chuyến khớp trên tuyến {kinds[0][0]}: {options}{more}. "
             "Hỏi nhân viên giờ và loại xe."
         )
-    # The same trip entered twice: take the one with more room.
+    # The same trip entered twice: take the one that is open, then with more room.
     left = await _seats_left(db, found, day)
-    trip = max(found, key=lambda t: left[t.id])
+    closed = await block_map(db, [t.id for t in found], day)
+    trip = max(found, key=lambda t: (left[t.id] >= quantity, t.id not in closed, left[t.id]))
     if left[trip.id] < quantity:
-        why = (
-            f"chỉ còn {left[trip.id]} chỗ, cần {quantity}"
-            if left[trip.id]
-            else "đã hết vé hoặc đang khoá"
-        )
         raise AssistantError(
-            f"Chuyến {trip.start:%H:%M} {trip.bus} {trip.route}, {day_text(day)} {why}."
+            f"Chuyến {trip.start:%H:%M} {trip.bus} {trip.route}, {day_text(day)} "
+            f"chỉ còn {left[trip.id]} chỗ, cần {quantity}."
         )
-    return trip
+    return trip, closed[trip.id].block_type if trip.id in closed else None
 
 
 async def _stop(
@@ -231,9 +229,12 @@ async def plan_ticket(
 
     wanted: dict[int, int] = {}
     trips: dict[int, TripRow] = {}
+    closed: list[str] = []
     for bus, quantity in _lines(args.get("tickets")):
-        trip = await _find_trip(db, catalog, args, bus, quantity, day)
+        trip, block = await _find_trip(db, catalog, args, bus, quantity, day)
         trips[trip.id] = trip
+        if block:
+            closed.append(f"{trip.start:%H:%M} {trip.bus} đang khoá ({BLOCK_NAMES.get(block, block)})")
         wanted[trip.id] = wanted.get(trip.id, 0) + quantity
     main, *others = trips.values()
     if any(t.start != main.start or "cabin" not in fold(f"{t.bus} {main.bus}") for t in others):
@@ -262,6 +263,8 @@ async def plan_ticket(
     )
     if twin := ", ".join(twins):
         warnings.insert(0, f"Số này đã có vé {twin} cùng tuyến, cùng ngày.")
+    if closed:
+        warnings.insert(0, f"Chuyến {', '.join(closed)}. Xác nhận nếu vẫn muốn xuất vé.")
     left_already = day == now.date() and main.start <= now.time()
     if left_already:
         warnings.insert(0, f"Chuyến {main.start:%H:%M} hôm nay đã chạy.")
@@ -296,6 +299,7 @@ async def plan_ticket(
             "hotel": hotel,
             "dropoff_stop_id": dropoff_id,
             "total": total,
+            "allow_blocked": bool(closed),
             "paid_via": via,
             "paid_amount": amount,
             "note": note or None,
@@ -309,7 +313,7 @@ async def plan_ticket(
             "more": 0,
             "warnings": warnings,
         },
-        big=bool(twin) or left_already,
+        big=bool(twin) or bool(closed) or left_already,
     )
 
 
@@ -332,6 +336,7 @@ async def apply_ticket(db: AsyncSession, p: dict[str, Any]) -> dict[str, Any]:
             hotel_pickup_address=p["hotel"],
             notes_text=p["note"],
             extra_tickets={int(i): q for i, q in p["extras"].items()},
+            allow_blocked=p.get("allow_blocked", False),
         )
         await booking_status.update_booking_status(db, booking.id, "confirmed")
         if p["paid_via"]:

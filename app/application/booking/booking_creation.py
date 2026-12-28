@@ -143,10 +143,13 @@ async def create_booking(
     notes_text: str | None = None,
     user_id: int | None = None,
     extra_tickets: dict[int, int] | None = None,
+    allow_blocked: bool = False,
 ) -> Booking:
     """Create pending booking. Rejects price mismatch before taking locks.
 
     ``extra_tickets``: trip id -> quantity of other cabin types (staff only).
+    ``allow_blocked``: sell a trip that is closed on this date, after a warning
+    (staff only). It still has to have the seats.
     """
     if payment_method not in ("cash_on_pickup", "online_banking"):
         raise BookingError("Invalid payment method")
@@ -200,9 +203,14 @@ async def create_booking(
     # Capacity transaction with locks, in id order like `ensure_seats`.
     lines = [(trip_id, quantity), *((e.trip_id, e.quantity) for e in extras)]
     for line_trip_id, line_quantity in sorted(lines):
-        if await block_type_on(db, line_trip_id, booking_date) in ("sold_out", "off_day"):
+        if not allow_blocked and await block_type_on(db, line_trip_id, booking_date) in (
+            "sold_out",
+            "off_day",
+        ):
             raise BookingError("Trip is blocked for this date")
-        if line_quantity > await seats_left(db, line_trip_id, booking_date):
+        if line_quantity > await seats_left(
+            db, line_trip_id, booking_date, ignore_block=allow_blocked
+        ):
             # Customer-facing: never reveal how many seats are left (see
             # docs/business-rules.md "Seat availability is never shown as a count").
             raise BookingError(

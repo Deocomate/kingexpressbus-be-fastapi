@@ -219,14 +219,17 @@ async def test_nothing_is_guessed(admin_client, model, shop, args, error) -> Non
     assert error in fold(await told(model))
 
 
-async def test_closed_trip(admin_client, model, shop) -> None:
+async def test_closed_trip_is_sold_after_a_click(admin_client, model, shop) -> None:
     async with AsyncSessionLocal() as db:
         db.add(TripBlock(trip_id=shop["double"], block_type="sold_out",
                          **dict.fromkeys(("start_date", "end_date"), _date(1))))  # fmt: skip
         await db.commit()
-    model.will([issue()], "Chuyến này hết vé.")
-    assert (await say(admin_client, SAID))["actions"] == []
-    assert "đã hết vé hoặc đang khoá" in await told(model)
+    model.will([issue()])
+    action = (await say(admin_client, SAID))["actions"][0]
+    assert action["status"] == "pending"
+    assert "22:00 Tik cabin double đang khoá (hết vé)" in action["card"]["warnings"][0]
+    done = await admin_client.post(f"{URL}/actions/{action['id']}/confirm")
+    assert (done.json()["status"], bool(done.json()["booking_id"])) == ("applied", True)
 
 
 async def test_a_customer_called_mai_is_not_tomorrow(admin_client, model, shop) -> None:

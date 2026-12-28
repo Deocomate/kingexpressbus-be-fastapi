@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import time
+from datetime import date, time
 from uuid import uuid4
 
 import pytest
@@ -21,6 +21,7 @@ from app.infrastructure.persistence.models import (
     RouteStop,
     Stop,
     Trip,
+    TripBlock,
 )
 from app.infrastructure.persistence.session import AsyncSessionLocal
 from app.presentation.api.v1.admin.bookings import bookings_write
@@ -116,6 +117,22 @@ async def test_quick_ticket_unpaid_and_never_overbooks(admin_client, body) -> No
     assert r.status_code == 201, r.text
     assert (r.json()["status"], r.json()["payment_status"]) == ("confirmed", "unpaid")
     full = await admin_client.post(URL, json={**body, "quantity": 4, "total_price": 1200000})
+    assert full.status_code == 422, full.text
+
+
+async def test_closed_trip_only_when_staff_insist(admin_client, body) -> None:
+    async with AsyncSessionLocal() as db:
+        days = dict.fromkeys(("start_date", "end_date"), date(2031, 3, 4))
+        db.add(TripBlock(trip_id=body["trip_id"], block_type="sold_out", **days))
+        await db.commit()
+    assert (await admin_client.post(URL, json=body)).status_code == 422
+    # The website has no such switch.
+    public = {**body, "allow_blocked": True}
+    assert (await admin_client.post("/api/v1/bookings", json=public)).status_code == 422
+    r = await admin_client.post(URL, json=public)
+    assert (r.status_code, r.json()["status"]) == (201, "confirmed"), r.text
+    # Closed or not, the bus has 5 seats.
+    full = await admin_client.post(URL, json={**public, "quantity": 4, "total_price": 1200000})
     assert full.status_code == 422, full.text
 
 

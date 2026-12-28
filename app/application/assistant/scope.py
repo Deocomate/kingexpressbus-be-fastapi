@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.persistence.models import Bus, Province, Route, Trip
 
 MAX_DAYS_AHEAD = 400
+BLOCK_NAMES = {"sold_out": "hết vé", "off_day": "nghỉ chạy"}
 _WEEKDAYS = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
 
 Range = tuple[date, date]

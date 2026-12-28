@@ -53,8 +53,11 @@ async def seats_left(
     booking_date: date,
     *,
     exclude_booking_id: int | None = None,
+    ignore_block: bool = False,
 ) -> int:
     """Free seats now, with the trip locked until the transaction ends.
+
+    ``ignore_block``: count seats as if the trip was not closed for sale.
 
     Locking reads (not ``sold_seats``): they see what another transaction
     committed while this one waited for the trip.
@@ -70,7 +73,7 @@ async def seats_left(
     ).one_or_none()
     if trip_row is None or not trip_row.is_active:
         raise BookingError("Chuyến xe không còn hoạt động")
-    block_type = await block_type_on(db, trip_id, booking_date)
+    block_type = None if ignore_block else await block_type_on(db, trip_id, booking_date)
     booked = 0
     for stmt in (
         select(func.coalesce(func.sum(Booking.quantity), 0)).where(
