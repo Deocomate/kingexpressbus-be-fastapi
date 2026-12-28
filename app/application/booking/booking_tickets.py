@@ -102,12 +102,17 @@ async def ensure_seats(
     booking_date: date,
     *,
     exclude_booking_id: int | None = None,
+    ignore_block: bool = False,
 ) -> None:
     """Every line must fit. Staff only: the message tells how many seats are left."""
     # In id order, so two bookings of the same trips cannot deadlock.
     for trip_id, quantity in sorted(lines):
         left = await seats_left(
-            db, trip_id, booking_date, exclude_booking_id=exclude_booking_id
+            db,
+            trip_id,
+            booking_date,
+            exclude_booking_id=exclude_booking_id,
+            ignore_block=ignore_block,
         )
         if quantity > left:
             raise BookingError(

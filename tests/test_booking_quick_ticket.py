@@ -281,6 +281,26 @@ async def test_edit_changes_type_date_and_extras(admin_client, body, others) -> 
     )
 
 
+async def test_edit_to_a_closed_trip_only_when_staff_insist(admin_client, body, others) -> None:
+    single = others[0]
+    r = await admin_client.post(URL, json=body)
+    url = f"{URL}/{r.json()['id']}"
+    async with AsyncSessionLocal() as db:
+        for trip_id in (body["trip_id"], single):
+            days = dict.fromkeys(("start_date", "end_date"), date(2031, 3, 4))
+            db.add(TripBlock(trip_id=trip_id, block_type="off_day", **days))
+        await db.commit()
+    # Its own trip was closed later: details still change without a question.
+    assert (await admin_client.put(url, json=_edit(body, customer_name="Bob"))).status_code == 200
+    moved = _edit(body, trip_id=single, extra_tickets=[])
+    assert (await admin_client.put(url, json=moved)).status_code == 422
+    r = await admin_client.put(url, json={**moved, "allow_blocked": True})
+    assert (r.status_code, r.json()["trip_id"]) == (200, single), r.text
+    # The single cabin bus has 3 seats, closed or not.
+    r = await admin_client.put(url, json={**moved, "quantity": 4, "allow_blocked": True})
+    assert r.status_code == 422 and "chỉ còn 3" in r.text
+
+
 async def test_edit_never_overbooks_and_needs_unpaid(admin_client, body, others) -> None:
     single = others[0]
     out = await _create_mixed(admin_client, body, single)

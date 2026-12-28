@@ -147,6 +147,7 @@ async def admin_update_booking(
             trip_id=body.trip_id,
             booking_date=body.booking_date,
             extra_tickets=body.extra_quantities,
+            allow_blocked=body.allow_blocked,
         )
         await db.commit()
         await db.refresh(booking)

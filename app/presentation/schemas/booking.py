@@ -216,6 +216,8 @@ class BookingAdminUpdateIn(BaseModel):
     trip_id: int | None = None
     booking_date: date | None = None
     extra_tickets: list[ExtraTicketIn] | None = None
+    # The new trip is closed on this date and staff chose it anyway.
+    allow_blocked: bool = False
     # Email the customer the new trip and price (confirmed bookings only).
     send_email: bool = False
 

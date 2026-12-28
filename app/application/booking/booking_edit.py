@@ -29,6 +29,8 @@ async def _change_tickets(
     booking_date: date,
     quantity: int,
     extras: dict[int, int],
+    *,
+    allow_blocked: bool,
 ) -> None:
     """Move the booking to these tickets and recompute its price.
 
@@ -46,6 +48,7 @@ async def _change_tickets(
         ],
         booking_date,
         exclude_booking_id=booking.id,
+        ignore_block=allow_blocked,
     )
 
     old_prices = {}
@@ -120,12 +123,14 @@ async def update_booking_fields(
     trip_id: int | None = None,
     booking_date: date | None = None,
     extra_tickets: dict[int, int] | None = None,
+    allow_blocked: bool = False,
 ) -> Booking:
     """Admin edit — customer, stops, tickets and notes.
 
     ``trip_id`` (another bus type or time), ``booking_date`` and
     ``extra_tickets`` (trip id -> quantity) change only while nothing has been
-    collected; None keeps them as they are.
+    collected; None keeps them as they are. ``allow_blocked``: also onto a
+    trip that is closed on this date, if it still has the seats.
 
     status/payment_status/confirmed_at/payment_transaction_id are deliberately
     excluded (see plan.md price-authority decision + phase-8 spec) — those
@@ -176,7 +181,15 @@ async def update_booking_fields(
     )
 
     if tickets_changed or quantity != booking.quantity:
-        await _change_tickets(db, booking, trip_id, booking_date, quantity, extras)
+        await _change_tickets(
+            db,
+            booking,
+            trip_id,
+            booking_date,
+            quantity,
+            extras,
+            allow_blocked=allow_blocked,
+        )
 
     customer_notes = notes.strip_user_text(notes_text)
     if pickup_stop_id is None:
