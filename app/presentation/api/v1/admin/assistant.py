@@ -182,6 +182,7 @@ def _action_out(a: AssistantAction, user_name: str | None = None) -> ActionOut:
         card=a.card,
         created_at=a.created_at.replace(tzinfo=timezone.utc),
         user_name=user_name,
+        booking_id=(a.undo or {}).get("booking_id") if a.status == "applied" else None,
     )
 
 

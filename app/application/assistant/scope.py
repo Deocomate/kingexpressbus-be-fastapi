@@ -59,6 +59,17 @@ class Selection:
     whole_routes: bool  # no filter by time, bus type or single trip
 
 
+@dataclass
+class Plan:
+    """A change worked out in full but not written yet."""
+
+    kind: str
+    summary: str
+    payload: dict[str, Any]
+    card: dict[str, Any]
+    big: bool  # asks for a click in "smart" mode
+
+
 def fold(text: str) -> str:
     """'Đà Nẵng' -> 'da nang'"""
     text = text.replace("đ", "d").replace("Đ", "D")

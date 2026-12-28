@@ -19,6 +19,7 @@ from app.application.assistant import actions
 from app.application.assistant.scope import (
     AssistantError,
     Catalog,
+    Plan,
     Range,
     TripRow,
     as_list,
@@ -31,6 +32,7 @@ from app.application.assistant.scope import (
     parse_dates,
     select_trips,
 )
+from app.application.assistant.tickets import PAID_VIA, plan_ticket
 from app.application.assistant.trace import Step, Trace
 from app.application.booking import payment_expiry
 from app.application.booking.booking_tickets import sold_seats
@@ -77,6 +79,33 @@ def _tool(
 
 
 TOOLS = [
+    _tool(
+        "issue_ticket",
+        "Create a confirmed ticket for one customer in one direction (xuất vé, tạo vé, đặt vé).",
+        ["name", "phone", "route", "date", "tickets", "paid", "last_step"],
+        name={"type": "string", "description": "customer's name as written, without anh, chị"},
+        phone={"type": "string", "description": "WhatsApp number exactly as written"},
+        route={"type": "string", "description": "A - B"},
+        date={"type": "string", "description": "YYYY-MM-DD"},
+        time={"type": "string"},
+        tickets={
+            "type": "array",
+            "description": "one entry per bus type",
+            "items": {
+                "type": "object",
+                "properties": {"bus": {"type": "string"}, "quantity": {"type": "integer"}},
+                "required": ["quantity"],
+            },
+        },
+        pickup={"type": "string", "description": "only if the staff name a pickup point"},
+        hotel={"type": "string", "description": "hotel name or address, for pickup at a hotel"},
+        dropoff={"type": "string", "description": "only if the staff name a drop-off point"},
+        paid={"type": "string", "enum": ["unpaid", *PAID_VIA]},
+        paid_amount={"type": "integer", "description": "only if the staff say how much"},
+        note={"type": "string", "description": "customer's request, for the driver"},
+        staff_note={"type": "string", "description": "internal: deposit, agreed price"},
+        **_LAST,
+    ),
     _tool(
         "close_trips",
         "Stop selling trips on some dates. sold_out = hết vé, off_day = xe nghỉ, không chạy.",
@@ -135,6 +164,7 @@ TOOLS = [
     _tool("undo_last", "Undo the last change made in this chat.", []),
 ]
 LABELS = {
+    "issue_ticket": "Xuất vé",
     "close_trips": "Khoá chuyến",
     "open_trips": "Mở bán lại",
     "add_surcharge": "Thêm phụ thu",
@@ -145,9 +175,12 @@ LABELS = {
     "undo_last": "Hoàn tác",
 }
 _ARG_NAMES = {
+    "phone": "số",
+    "route": "tuyến",
     "routes": "tuyến",
     "except_routes": "trừ",
     "times": "giờ",
+    "time": "giờ",
     "bus": "loại xe",
     "dates": "ngày",
     "date": "ngày",
@@ -156,8 +189,18 @@ _ARG_NAMES = {
     "amount": "mức",
     "percent": "phần trăm",
     "price": "giá",
+    "pickup": "đón",
+    "hotel": "đón tại khách sạn",
+    "dropoff": "trả",
 }
-WRITES = {"close_trips", "open_trips", "add_surcharge", "remove_surcharge", "set_base_price"}
+WRITES = {
+    "issue_ticket",
+    "close_trips",
+    "open_trips",
+    "add_surcharge",
+    "remove_surcharge",
+    "set_base_price",
+}
 
 
 def _request_text(args: dict[str, Any]) -> str:
@@ -205,6 +248,7 @@ class AssistantTools:
         user_id: int,
         message_id: int,
         text: str,
+        heard: str,
         confirm_mode: str,
         undo_last: Callable[[], Awaitable[list[str]]],
         trace: Trace,
@@ -218,6 +262,7 @@ class AssistantTools:
         self._step: Step | None = None
         self._tz = payment_expiry._app_tz(settings)
         self._catalog: Catalog | None = None
+        self._text, self._heard = text, heard
         self._said_days = mentioned_days(text, self.today)
         self._warned = self._doubtful = False
         self.state = TurnState()
@@ -293,7 +338,22 @@ class AssistantTools:
             return f"LỖI: {exc}", False
         return f"LỖI: không có công cụ {name}", False
 
-    async def _plan(self, name: str, args: dict[str, Any]) -> actions.Plan:
+    async def _plan_ticket(self, args: dict[str, Any]) -> Plan:
+        customer = str(args.get("name") or "").strip()
+        if customer:  # "chị Mai" is not tomorrow
+            text = self._text.replace(customer, " ")
+            self._said_days = mentioned_days(text, self.today)
+        ranges = self._dates(args.get("date"))
+        if len(ranges) != 1 or ranges[0][0] != ranges[0][1]:
+            raise AssistantError("Mỗi vé cần đúng một ngày đi.")
+        day = ranges[0][0]
+        return await plan_ticket(
+            self._db, await self.catalog(), args, day, self.now(), self._heard
+        )
+
+    async def _plan(self, name: str, args: dict[str, Any]) -> Plan:
+        if name == "issue_ticket":
+            return await self._plan_ticket(args)
         catalog = await self.catalog()
         if name == "remove_surcharge":
             return await actions.plan_remove_surcharge(
@@ -339,12 +399,13 @@ class AssistantTools:
             self._log("Đã tính xong, chưa ghi gì. Cần bạn xác nhận")
         else:
             self._log("Đã ghi vào hệ thống")
+        summary = plan.summary if undo is None else actions.done_summary(plan.summary, undo)
         action = AssistantAction(
             message_id=self._message_id,
             user_id=self._user_id,
             kind=plan.kind,
             status="pending" if ask else "applied",
-            summary=plan.summary[:600],
+            summary=summary[:600],
             card=plan.card,
             tool_call={"name": name, "arguments": args},
             payload=plan.payload,
@@ -355,7 +416,7 @@ class AssistantTools:
         self.state.actions.append(action)
         if ask:
             return f"CHỜ NHÂN VIÊN XÁC NHẬN: {plan.summary}"
-        return f"ĐÃ LÀM: {plan.summary}"
+        return f"ĐÃ LÀM: {summary}"
 
     async def _status(self, args: dict[str, Any]) -> str:
         catalog = await self.catalog()

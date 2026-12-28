@@ -57,6 +57,8 @@ class ActionOut(BaseModel):
     card: dict[str, Any]
     created_at: datetime
     user_name: str | None = None
+    # The ticket it issued, while that ticket is still there.
+    booking_id: int | None = None
 
 
 class MessageOut(BaseModel):

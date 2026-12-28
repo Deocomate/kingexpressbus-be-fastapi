@@ -50,7 +50,7 @@ _CONFIRM = {
 _CANCEL = {"khong", "huy", "thoi", "bo di", "huy bo", "no", "cancel", "khong lam nua"}
 _UNDO = {"hoan tac", "undo", "quay lai", "tra lai nhu cu"}
 _CLAIM = re.compile(
-    r"\bđã\s+(?:được\s+)?(?:khoá|khóa|đóng|mở|chặn|set|đổi|tăng|giảm|thêm|tạo|bỏ|xoá|xóa|"
+    r"\bđã\s+(?:được\s+)?(?:khoá|khóa|đóng|mở|chặn|set|đổi|tăng|giảm|thêm|tạo|xuất|bỏ|xoá|xóa|"
     r"cập nhật|điều chỉnh|áp dụng|hoàn tác)",
     re.I,
 )
@@ -141,6 +141,7 @@ async def confirm(db: AsyncSession, action_id: int) -> AssistantAction:
     if status != "pending":
         raise AssistantError("Thao tác này đã được xử lý rồi.")
     row.undo = await actions.apply(db, row.kind, row.payload)
+    row.summary = actions.done_summary(row.summary, row.undo)
     row.status = "applied"
     return row
 
@@ -418,6 +419,7 @@ async def _answer(
         user_id=session.user_id,
         message_id=answer.id,
         text=text,
+        heard="\n".join([*(m.body for m in past if m.role == "user"), text]),
         confirm_mode=row.confirm_mode,
         undo_last=undo_in_chat,
         trace=trace,

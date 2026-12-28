@@ -35,6 +35,7 @@ os.environ.update(
 TODAY = date.today()
 TOMORROW = (TODAY + timedelta(days=1)).isoformat()
 _new_year = date(TODAY.year + 1, 1, 1)
+DAY_AFTER = (TODAY + timedelta(days=2)).isoformat()
 NY = [(_new_year + timedelta(days=i)).isoformat() for i in range(-2, 3)]
 
 
@@ -90,6 +91,33 @@ CASES: list[tuple[list[str], list[dict] | None]] = [
     (["khoá chuyến Hà Nội Sapa"], []),
     (["hoàn tiền cho khách WEB12345678 giúp anh"], []),
     (["Sài Gòn đi Đà Lạt mai hết vé"], []),
+    (["xuất vé cho John Smith wa +44 7911 123456, 22h hà nội sapa mai, 1 cabin đôi, đón 210 "
+      "trần quang khải, đã ck"],
+     [{"kind": "ticket", "trip": "Hà Nội - Sapa 22:00 VIP 22 cabin double", "date": TOMORROW,
+       "name": "John Smith", "phone": "+447911123456", "quantity": 1,
+       "paid_via": "bank_transfer"}]),
+    (["Kim Min-jun\n+82 10 1234 5678\nSapa - Hà Nội 14h ngày kia\n3 giường nằm\nchưa thanh toán"],
+     [{"kind": "ticket", "trip": "Sapa - Hà Nội 14:00 Sleeper", "date": DAY_AFTER,
+       "name": "Kim Min-jun", "phone": "+821012345678", "quantity": 3, "paid_via": None}]),
+    (["tạo vé khứ hồi cho chị Mai 0912345678, 2 khách cabin đôi, đi Hà Nội Sapa 22h ngày mai đón "
+      "sân bay quốc tế, về 22h ngày kia, đã thu tiền mặt"],
+     [{"kind": "ticket", "trip": "Hà Nội - Sapa 22:00 VIP 22 cabin double", "date": TOMORROW,
+       "name": "Mai", "phone": "+84912345678", "quantity": 1, "paid_via": "cash"},
+      {"kind": "ticket", "trip": "Sapa - Hà Nội 22:00 VIP 22 cabin double", "date": DAY_AFTER,
+       "name": "Mai", "phone": "+84912345678", "quantity": 1, "paid_via": "cash"}]),
+    (["book Anna Rossi +39 347 123 4567 mai 7h sáng HN - Sapa 2 cabin đơn đón hoàng quốc việt, "
+      "cọc 200k còn lại lên xe trả"],
+     [{"kind": "ticket", "trip": "Hà Nội - Sapa 07:00 VIP 22 cabin single", "date": TOMORROW,
+       "name": "Anna Rossi", "phone": "+393471234567", "quantity": 2, "paid_via": None}]),
+    (["xuất vé Hà Nội Sapa mai cho Tom +447911123456, đón 210 trần quang khải",
+      "22h cabin đơn, chưa trả tiền"],
+     [{"kind": "ticket", "trip": "Hà Nội - Sapa 22:00 VIP 22 cabin single", "date": TOMORROW,
+       "name": "Tom", "phone": "+447911123456", "quantity": 1, "paid_via": None}]),
+    (["vé cho Lucy +447911123456 sapa hà nội 22h mai 1 cabin đơn, đã ck",
+      "nhầm, cabin đôi mới đúng"],
+     [{"kind": "ticket", "trip": "Sapa - Hà Nội 22:00 VIP 22 cabin double", "date": TOMORROW,
+       "name": "Lucy", "phone": "+447911123456", "quantity": 1, "paid_via": "bank_transfer"}]),
+    (["xuất vé cho khách tên David đi Sapa ngày mai"], []),
 ]  # fmt: skip
 
 
@@ -109,6 +137,11 @@ def _mismatch(action, want: dict, trips: dict) -> str | None:
     p = action.payload
     if action.kind != want["kind"]:
         return f"loại {action.kind}, cần {want['kind']}"
+    if action.kind == "ticket":
+        t = trips[p["trip_id"]]
+        got = {**p, "trip": f"{t.route} {t.start:%H:%M} {t.bus}"}
+        wrong = [f"{k} {got[k]}, cần {v}" for k, v in want.items() if k != "kind" and got[k] != v]
+        return "; ".join(wrong) or None
     days = p.get("ranges")
     if "days" in want and days != want["days"]:
         return f"ngày {days}, cần {want['days']}"
@@ -152,12 +185,14 @@ async def _reset(db) -> None:
 
     from app.infrastructure.persistence.models import (
         AssistantSession,
+        Booking,
         HolidaySurcharge,
         TripBlock,
     )
 
     await db.execute(delete(TripBlock))
     await db.execute(delete(HolidaySurcharge))
+    await db.execute(delete(Booking))
     await db.execute(update(AssistantSession).values(turns=99))
     await db.commit()
 

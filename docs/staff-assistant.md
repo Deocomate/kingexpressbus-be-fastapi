@@ -1,6 +1,6 @@
 # Trợ lý vận hành (staff assistant)
 
-Nhân viên chat trong trang quản trị để khoá / mở chuyến, đổi giá, thêm phụ thu.
+Nhân viên chat trong trang quản trị để xuất vé, khoá / mở chuyến, đổi giá, thêm phụ thu.
 Chat ở `/quan-tri/tro-ly-van-hanh` hoặc nút Trợ lý trên thanh đầu của mọi trang (cùng một
 hội thoại). Model chạy qua OpenRouter, cài ở `/quan-tri/cai-dat-tro-ly`.
 
@@ -17,6 +17,22 @@ hội thoại). Model chạy qua OpenRouter, cài ở `/quan-tri/cai-dat-tro-ly`
 
 Server tự đọc "ngày mai", "30/12"… trong câu chat và so với ngày model chọn
 (`mentioned_days`). Lệch thì model phải làm lại; vẫn lệch thì luôn phải có người xác nhận.
+
+## Xuất vé
+
+"Xuất vé cho John +44 7911 123456, 22h Hà Nội - Sapa mai, 1 cabin đôi, đã ck" → `issue_ticket`
+(`app/application/assistant/tickets.py`) tạo vé giống nút Vé nhanh: đã xác nhận, không gửi email.
+Trang chat hiện ngay ảnh vé và lời cảm ơn để gửi khách. Khứ hồi là hai lệnh, ghép chung một ảnh.
+
+- Số điện thoại phải có đúng trong tin nhắn của nhân viên, model chép sai số là bị từ chối.
+- Nhiều chuyến hoặc nhiều điểm cùng khớp thì báo lỗi kèm lựa chọn, không tự đoán.
+- Không nói điểm đón / trả: lấy điểm được đặt nhiều nhất trên tuyến trong 180 ngày và ghi rõ trên
+  thẻ. Chưa có dữ liệu thì hỏi.
+- Chờ bấm Xác nhận khi số đó đã có vé cùng tuyến cùng ngày, hoặc chuyến hôm nay đã chạy.
+- Đặt cọc và giá thoả thuận chưa thu nằm ở ghi chú nội bộ; giá vé luôn theo hệ thống.
+- Hoàn tác đưa vé vào thùng rác, bị từ chối nếu vé đã đổi trạng thái hoặc đã thu tiền sau đó.
+
+Tên và số điện thoại trong tin nhắn được gửi tới OpenRouter như phần còn lại của câu chat.
 
 ## Nhật ký từng bước
 

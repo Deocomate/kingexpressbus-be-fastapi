@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.assistant.scope import (
     AssistantError,
     Catalog,
+    Plan,
     Range,
     Selection,
     TripRow,
@@ -29,6 +30,7 @@ from app.application.assistant.scope import (
     money,
     subtract,
 )
+from app.application.assistant.tickets import apply_ticket, undo_ticket
 from app.application.booking.booking_tickets import sold_seats
 from app.infrastructure.persistence.models import (
     HolidaySurcharge,
@@ -47,15 +49,6 @@ MIN_PRICE, MAX_PRICE = 10_000, 20_000_000
 MIN_AMOUNT, MAX_AMOUNT = 1_000, 5_000_000
 
 BLOCK_NAMES = {"sold_out": "hết vé", "off_day": "nghỉ chạy"}
-
-
-@dataclass
-class Plan:
-    kind: str
-    summary: str
-    payload: dict[str, Any]
-    card: dict[str, Any]
-    big: bool  # asks for a click in "smart" mode
 
 
 @dataclass
@@ -570,6 +563,11 @@ async def _apply_surcharge(db: AsyncSession, p: dict[str, Any]) -> dict[str, Any
 # ---------------------------------------------------------------- entry points
 
 
+def done_summary(summary: str, undo: dict[str, Any]) -> str:
+    """A ticket gets its code only when it is written."""
+    return f"{summary}, mã {undo['code']}" if "code" in undo else summary
+
+
 async def apply(db: AsyncSession, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Write a plan; the caller commits. Returns the data for `undo`."""
     if kind == "close":
@@ -584,6 +582,8 @@ async def apply(db: AsyncSession, kind: str, payload: dict[str, Any]) -> dict[st
     if kind == "surcharge_remove":
         await _switch_surcharges(db, payload["ids"], False)
         return {}
+    if kind == "ticket":
+        return await apply_ticket(db, payload)
     raise AssistantError("Thao tác không hỗ trợ.")
 
 
@@ -598,5 +598,7 @@ async def undo(db: AsyncSession, kind: str, payload: dict[str, Any], data: dict[
         await _switch_surcharges(db, data["replaced"], True)
     elif kind == "surcharge_remove":
         await _switch_surcharges(db, payload["ids"], True)
+    elif kind == "ticket":
+        await undo_ticket(db, data)
     else:
         raise AssistantError("Thao tác không hỗ trợ.")
