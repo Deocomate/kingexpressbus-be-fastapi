@@ -289,3 +289,27 @@ async def test_block_must_say_which_trips(admin_client) -> None:
         },
     )
     assert r.status_code == 422
+
+
+async def test_block_pages_never_repeat_or_skip(admin_client) -> None:
+    trip = await _make_bookable_trip(admin_client)
+    created = set()
+    for _ in range(30):
+        r = await admin_client.post(
+            "/api/v1/admin/trip-blocks",
+            json={
+                "trip_id": trip["trip_id"],
+                "start_date": "2032-03-04",
+                "end_date": "2032-03-04",
+                "block_type": "sold_out",
+            },
+        )
+        created.add(r.json()["id"])
+    seen: list[int] = []
+    for page in range(1, 6):
+        r = await admin_client.get(
+            "/api/v1/admin/trip-blocks",
+            params={"trip_id": trip["trip_id"], "page": page, "page_size": 7},
+        )
+        seen += [b["id"] for b in r.json()["items"]]
+    assert seen == sorted(created, reverse=True)

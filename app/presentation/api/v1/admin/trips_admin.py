@@ -77,6 +77,7 @@ async def list_trips(
             Route.province_end_id.asc(),
             Trip.start_time.asc(),
             Trip.priority.desc(),
+            Trip.id.asc(),
         )
     )
     if route_id is not None:
@@ -179,7 +180,8 @@ async def list_trip_blocks(
     all_trips: bool = False,
 ) -> Paginated[TripBlockOut]:
     """`all_trips=true` lists the blocks that close every trip."""
-    stmt = select(TripBlock).order_by(TripBlock.start_date.desc())
+    # Ties need a fixed order, or pages repeat some rows and skip others.
+    stmt = select(TripBlock).order_by(TripBlock.start_date.desc(), TripBlock.id.desc())
     if all_trips:
         stmt = stmt.where(TripBlock.trip_id.is_(None))
     elif trip_id is not None:
