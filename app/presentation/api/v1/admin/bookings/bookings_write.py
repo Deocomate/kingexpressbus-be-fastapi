@@ -88,7 +88,7 @@ async def admin_create_booking(
             notes_text=body.notes,
             extra_tickets=body.extra_quantities,
             allow_blocked=body.allow_blocked,
-            allow_departed=True,
+            ignore_cutoff=True,
         )
         if body.issue_ticket:
             await booking_status.update_booking_status(

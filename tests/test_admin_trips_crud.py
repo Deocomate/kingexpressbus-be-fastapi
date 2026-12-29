@@ -279,7 +279,7 @@ async def test_block_without_trip_closes_every_trip(admin_client) -> None:
     assert r.status_code == 201, r.text
 
 
-async def test_departed_trip_is_not_sold_online(admin_client, monkeypatch) -> None:
+async def test_online_booking_closes_30_minutes_before_departure(admin_client, monkeypatch) -> None:
     trip = await _make_bookable_trip(admin_client)  # leaves 08:00 in Vietnam
     body = {**trip, "booking_date": "2031-02-04"}
     url = f"/api/v1/public/trips/{trip['trip_id']}"
@@ -290,17 +290,23 @@ async def test_departed_trip_is_not_sold_online(admin_client, monkeypatch) -> No
             lambda: datetime(2031, 2, 4, hour, minute),
         )
 
-    async def departed(day: str) -> bool:
-        return (await admin_client.get(url, params={"date": day})).json()["is_departed"]
+    async def state(day: str) -> tuple[bool, bool]:
+        trip_out = (await admin_client.get(url, params={"date": day})).json()
+        return trip_out["is_booking_closed"], trip_out["is_departed"]
 
-    set_now(0, 59)  # 07:59 in Vietnam
-    assert not await departed("2031-02-04")
+    set_now(0, 29)  # 07:29 in Vietnam
+    assert await state("2031-02-04") == (False, False)
     assert (await admin_client.post("/api/v1/bookings", json=body)).status_code == 201
 
+    set_now(0, 30)  # 07:30 in Vietnam
+    assert await state("2031-02-04") == (True, False)
+    assert await state("2031-02-05") == (False, False)
+    r = await admin_client.post("/api/v1/bookings", json=body)
+    assert r.status_code == 410, r.text
+
     set_now(1, 0)  # 08:00 in Vietnam
-    assert await departed("2031-02-04")
-    assert await departed("2031-02-03")
-    assert not await departed("2031-02-05")
+    assert await state("2031-02-04") == (True, True)
+    assert await state("2031-02-03") == (True, True)
     r = await admin_client.post("/api/v1/bookings", json=body)
     assert r.status_code == 410, r.text
 

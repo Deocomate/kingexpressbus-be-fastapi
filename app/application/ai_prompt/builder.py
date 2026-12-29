@@ -165,6 +165,8 @@ async def _payment(db: AsyncSession, settings: Settings) -> str:
         "Website booking steps: customer books and gets a code (WEB + 8 digits) → staff confirms "
         "that there is a seat → customer gets the payment email (check spam) → pays → gets the "
         "ticket.",
+        f"Online booking closes {settings.online_booking_cutoff_minutes} minutes before "
+        "departure. Later than that, let the staff check.",
     ]
     return "\n".join(out)
 

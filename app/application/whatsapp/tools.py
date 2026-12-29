@@ -198,9 +198,12 @@ class BotTools:
             travel_date=day,
         )
         self.state.unit_prices |= {int(t["effective_price"]) for t in trips}
+        cutoff = timedelta(minutes=self._settings.online_booking_cutoff_minutes)
         out = []
         for t in sorted(trips, key=lambda t: t["start_time"]):
             departed = day == now.date() and t["start_time"] <= now.time()
+            leaves = datetime.combine(day, t["start_time"], tzinfo=now.tzinfo)
+            closed = leaves - cutoff <= now
             seats = 0 if departed else int(t["available_seats"])
             out.append(
                 {
@@ -214,6 +217,8 @@ class BotTools:
                     if departed
                     else "not running"
                     if t["block_type"] == "off_day"
+                    else "leaving soon, online booking closed; staff must check"
+                    if closed and seats
                     else "available"
                     if seats
                     else "sold out",

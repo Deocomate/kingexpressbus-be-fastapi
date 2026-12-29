@@ -337,7 +337,7 @@ async def apply_ticket(db: AsyncSession, p: dict[str, Any]) -> dict[str, Any]:
             notes_text=p["note"],
             extra_tickets={int(i): q for i, q in p["extras"].items()},
             allow_blocked=p.get("allow_blocked", False),
-            allow_departed=True,
+            ignore_cutoff=True,
         )
         await booking_status.update_booking_status(db, booking.id, "confirmed")
         if p["paid_via"]:

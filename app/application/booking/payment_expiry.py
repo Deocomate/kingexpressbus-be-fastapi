@@ -60,6 +60,14 @@ def has_departed(booking_date: date, start_time: time, settings: Settings) -> bo
     return departure_utc(booking_date, start_time, settings) <= _utcnow()
 
 
+def online_booking_closed(
+    booking_date: date, start_time: time, settings: Settings
+) -> bool:
+    """Whether customers can no longer book the trip online: about to leave or gone."""
+    cutoff = timedelta(minutes=settings.online_booking_cutoff_minutes)
+    return departure_utc(booking_date, start_time, settings) - cutoff <= _utcnow()
+
+
 def _off_hours_deadline(confirmed_at: datetime, settings: Settings) -> datetime | None:
     """Next local noon (naive UTC) when confirmed outside working hours, else None.
 

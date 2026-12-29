@@ -9,7 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.booking.booking_tickets import sold_seats
-from app.application.booking.payment_expiry import has_departed
+from app.application.booking.payment_expiry import (
+    has_departed,
+    online_booking_closed,
+)
 from app.application.booking.pricing import calculate_breakdown
 from app.application.booking.seats import available_seats
 from app.application.booking.trip_blocks import block_map
@@ -120,6 +123,9 @@ async def search_trips(
                 "is_departed": has_departed(
                     travel_date, trip.start_time, get_settings()
                 ),
+                "is_booking_closed": online_booking_closed(
+                    travel_date, trip.start_time, get_settings()
+                ),
                 "block_type": block.block_type if block else None,
                 "bus_services": services.get(bus.id, []),
                 "effective_price": breakdown["final_unit_price"],
@@ -207,6 +213,9 @@ async def get_trip_details(
         "available_seats": seats,
         "is_blocked": block is not None and block.block_type in ("sold_out", "off_day"),
         "is_departed": has_departed(travel_date, trip.start_time, get_settings()),
+        "is_booking_closed": online_booking_closed(
+            travel_date, trip.start_time, get_settings()
+        ),
         "block_type": block.block_type if block else None,
         "bus_services": services.get(bus.id, []),
         "effective_price": breakdown["final_unit_price"],

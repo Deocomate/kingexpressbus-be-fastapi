@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     # Legacy fixed deadline, only for bookings confirmed before
     # payment_deadline_at existed.
     sepay_payment_timeout_minutes: int = 15
+    # Customers cannot book online this close to departure (staff still can).
+    online_booking_cutoff_minutes: int = 30
     # Bank-transfer deadline counted from admin confirmation: 6h normally,
     # 2h when the trip leaves within 24h, never later than 1h before
     # departure and never shorter than 30 minutes.
