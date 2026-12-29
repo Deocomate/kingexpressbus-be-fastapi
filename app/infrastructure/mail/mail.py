@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.booking import payment_expiry
 from app.application.booking.booking_notes import extract_hotel_pickup_address
 from app.application.booking.booking_shared import _utcnow
+from app.application.booking.pickup_time import pickup_time
 from app.core.config import Settings
 from app.infrastructure.mail import mail_queue
 from app.infrastructure.mail.mail_formatters import (
@@ -32,6 +33,7 @@ from app.infrastructure.payments import sepay as sepay_svc
 from app.infrastructure.persistence.models import (
     Booking,
     Bus,
+    Province,
     Route,
     Stop,
     Trip,
@@ -70,6 +72,8 @@ async def prepare_mail_details(
                 Booking,
                 Route.name.label("route_name"),
                 Trip.start_time,
+                Route.province_start_id,
+                Route.province_end_id,
                 Bus.name.label("bus_name"),
                 Bus.model_name.label("bus_model_name"),
                 Stop.name.label("dropoff_name"),
@@ -142,6 +146,21 @@ async def prepare_mail_details(
     if deadline is not None:
         time_left = max(deadline.replace(tzinfo=None) - _utcnow(), timedelta(0))
 
+    cities = {
+        i: n
+        for i, n in await db.execute(
+            select(Province.id, Province.name).where(
+                Province.id.in_([row.province_start_id, row.province_end_id])
+            )
+        )
+    }
+    meet_at = pickup_time(
+        row.start_time,
+        cities.get(row.province_start_id),
+        cities.get(row.province_end_id),
+        pickup_name,
+    )
+
     website_url = settings.frontend_base_url.rstrip("/")
     logo_raw = profile.logo_url if profile else None
     name = booking.customer_name
@@ -176,6 +195,7 @@ async def prepare_mail_details(
         ),
         "route_name": row.route_name,
         "start_time": str(row.start_time)[:5] if row.start_time else "",
+        "pickup_time": str(meet_at)[:5] if meet_at else "",
         "bus_name": row.bus_name,
         "bus_model_name": row.bus_model_name,
         "ticket_type": _ticket_types(booking, row.bus_model_name, row.bus_name),

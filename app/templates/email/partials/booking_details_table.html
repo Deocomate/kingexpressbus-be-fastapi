@@ -2,6 +2,7 @@
 {{ ui.details_open("Thông tin đặt vé", "Booking details", booking_code) }}
   {% call ui.row("Hành trình", "Route", True) %}{{ route_name }}{% endcall %}
   {% call ui.row("Ngày đi", "Date", True) %}{{ booking_date_display }}{% endcall %}
+  {% if pickup_time and pickup_time != start_time %}{% call ui.row("Giờ đón", "Pick-up time", True) %}{{ pickup_time }}{% endcall %}{% endif %}
   {% call ui.row("Giờ đi", "Departure time", True) %}{{ start_time }}{% endcall %}
   {% call ui.row("Loại vé", "Ticket type") %}{{ ticket_type }}{% endcall %}
   {% call ui.row("Điểm đón", "Pickup") %}{{ pickup_info }}{% endcall %}

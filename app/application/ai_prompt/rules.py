@@ -151,7 +151,7 @@ DEFAULT_HOUSE_RULES = """GIỜ MỞ CỬA VĂN PHÒNG
 - Trả tại văn phòng bằng tiền mặt VND. Máy quẹt thẻ đang hỏng, không nhận thẻ.
 
 GIỜ CÓ MẶT
-- Điểm đón: có mặt trước giờ chạy 15 phút.
+- Điểm đón: giờ đón (pick-up time) sớm hơn giờ chạy 30 phút. Riêng Ninh Bình đi Phong Nha, Huế, Đà Nẵng, Hội An: giờ trong lịch đã là giờ đón.
 - Đón tại khách sạn trong phố cổ Hà Nội: có mặt ở sảnh trước giờ chạy 30 phút.
 - Xe có thể đến trễ 15-20 phút do kẹt xe, nhất là ngày lễ.
 - Xe chạy qua nhiều điểm đón ở Hà Nội, điểm sau trung tâm sẽ đón muộn hơn. VD xe Sapa 7:00 sáng qua 14 Hoàng Quốc Việt khoảng 7:10 - 7:30.

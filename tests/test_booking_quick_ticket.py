@@ -105,7 +105,7 @@ async def test_quick_ticket_is_confirmed_paid_and_printable(
     assert (out["status"], out["payment_status"]) == ("confirmed", "paid")
     assert (out["paid_amount"], out["paid_via"]) == (550000, "bank_transfer")
     # Everything the ticket prints comes back with the create call.
-    assert out["trip_start_time"] == "21:30:00"
+    assert (out["trip_start_time"], out["pickup_time"]) == ("21:30:00", "21:00:00")
     assert (out["route_from"], out["route_to"]) == ("Quick A", "Quick B")
     assert (out["pickup_stop_name"], out["dropoff_stop_name"]) == ("Office A", "Station B")
     assert out["pickup_map_url"] == MAP_URL
@@ -121,6 +121,7 @@ async def test_ticket_qr_page_shows_the_trip_but_no_contact(admin_client, body) 
     assert (ticket["status"], ticket["quantity"]) == ("confirmed", 2)
     assert (ticket["route_from"], ticket["route_to"]) == ("Quick A", "Quick B")
     assert (ticket["trip_start_time"], ticket["pickup_stop_name"]) == ("21:30:00", "Office A")
+    assert ticket["pickup_time"] == "21:00:00"
     assert ticket["passenger"] == "A*** L***"
     for private in ("Ann", "912345678", "600000"):
         assert private not in r.text

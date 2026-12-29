@@ -338,6 +338,7 @@ class BotTools:
                     "route": d["route_name"],
                     "date": booking.booking_date.isoformat(),
                     "weekday": booking.booking_date.strftime("%A"),
+                    "pickup_time": d["pickup_time"],
                     "departure": d["start_time"],
                     "passengers": booking.ticket_count,
                     "bus_type": d["ticket_type"],

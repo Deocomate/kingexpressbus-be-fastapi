@@ -6,7 +6,7 @@
   Nhà xe đã nhận được thanh toán của Quý khách. Đặt vé thành công và chỗ ngồi đã được giữ.
 </p>
 <p style="{{ ui.P_EN }}">We have received your payment. Your booking is complete and your seat is reserved.</p>
-{% call ui.callout("success", "Vui lòng có mặt tại điểm đón trước giờ khởi hành 15 phút.", "Please arrive at the pickup point 15 minutes before departure.") %}
+{% call ui.callout("success", "Vui lòng có mặt tại điểm đón lúc " ~ (pickup_time or start_time) ~ ".", "Please be at the pickup point at " ~ (pickup_time or start_time) ~ ".") %}
   Xuất trình mã vé <strong>#{{ booking_code }}</strong> hoặc email này cho nhân viên nhà xe khi lên xe.
   <br><span style="color:#6B7280;font-size:13px">Show booking code #{{ booking_code }} or this email to our staff when boarding.</span>
 {% endcall %}

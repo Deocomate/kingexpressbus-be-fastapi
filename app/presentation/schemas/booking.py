@@ -71,6 +71,7 @@ class BookingOut(BaseModel):
     trip_id: int
     booking_date: date
     trip_start_time: time | None = None
+    pickup_time: time | None = None  # be at the pick-up point, see pickup_time.py
     customer_name: str
     customer_email: str | None = None
     customer_phone: str | None = None
@@ -175,6 +176,7 @@ class TicketCheckOut(TicketExtraOut):
     status: str
     booking_date: date
     trip_start_time: time | None = None
+    pickup_time: time | None = None  # be at the pick-up point, see pickup_time.py
     route_name: str | None = None
     route_from: str | None = None
     route_to: str | None = None

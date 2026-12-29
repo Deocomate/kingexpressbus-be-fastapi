@@ -34,6 +34,7 @@ def _details(**overrides):
         "payment_method_label": "Chuyển khoản ngân hàng / Bank transfer",
         "route_name": "Hà Nội - Sapa",
         "start_time": "22:00",
+        "pickup_time": "21:30",
         "ticket_type": "VIP Cabin Double 22",
         "pickup_info": "Đón tại khách sạn: Tòa T608",
         "web_title": "King Express Bus - Nhà xe chất lượng cao",

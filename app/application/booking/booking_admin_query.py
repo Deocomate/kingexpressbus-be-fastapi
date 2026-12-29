@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.application.booking.booking_shared import ALL_STATUSES
+from app.application.booking.pickup_time import pickup_time
 from app.infrastructure.persistence.models import Booking, Bus, Province, Route, Stop, Trip
 
 
@@ -192,6 +193,9 @@ async def attach_trip_details(db: AsyncSession, bookings: list[Booking]) -> None
             booking.pickup_stop_id, (None, None)
         )
         booking.dropoff_stop_name = stops.get(booking.dropoff_stop_id, (None, None))[0]
+        booking.pickup_time = pickup_time(
+            start_time, from_name, to_name, booking.pickup_stop_name
+        )
 
 
 async def count_bookings_by_status(

@@ -136,6 +136,7 @@ async def list_my_bookings(
     user: Annotated[User, Depends(get_current_user)],
 ) -> list[BookingOut]:
     bookings = await booking_query.list_bookings_for_user(db, user.id)
+    await booking_query.attach_trip_details(db, bookings)
     return [booking_out(b) for b in bookings]
 
 
@@ -196,4 +197,5 @@ async def get_booking_signed(
     booking = await booking_query.get_booking_by_id(db, booking_id)
     if booking is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    await booking_query.attach_trip_details(db, [booking])
     return booking_out(booking)
