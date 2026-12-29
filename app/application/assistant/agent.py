@@ -168,7 +168,7 @@ async def undo(db: AsyncSession, action_id: int) -> AssistantAction:
 
 _STATUS_FOR_MODEL = {
     "applied": "ĐÃ LÀM",
-    "pending": "CHỜ NHÂN VIÊN XÁC NHẬN",
+    "pending": "CHƯA LÀM, CHƯA GHI GÌ, còn chờ nhân viên bấm Xác nhận",
     "expired": "HẾT HẠN, CHƯA LÀM",
     "cancelled": "NHÂN VIÊN HUỶ, CHƯA LÀM",
     "replaced": "ĐÃ BỎ, CHƯA LÀM",
@@ -228,6 +228,12 @@ def build_history(
 # ---------------------------------------------------------------- the turn
 
 
+_CUT_OFF = (
+    "[Kiểm tra tự động] Câu trả lời vừa rồi quá dài nên bị cắt, chưa có gì được làm. Đừng suy nghĩ "
+    "lại từ đầu: gọi ngay công cụ cần thiết hoặc trả lời một câu ngắn."
+)
+
+
 def _closing_text(state: TurnState) -> str:
     """Changes need no text: the page shows each one with its current status."""
     return f"Đã hoàn tác: {'; '.join(state.undone)}." if state.undone else ""
@@ -245,8 +251,11 @@ async def _run_tools(
             result, last = await tools.call(str(fn.get("name")), fn.get("arguments"))
         else:
             result, last = "LỖI: quá nhiều lệnh một lượt, gọi lại lệnh này", False
+        failed = result.startswith("LỖI: ")
+        if fn.get("name") == "undo_last" and not failed and i < len(reply.tool_calls) - 1:
+            last = True  # the corrected call after it decides
         may_end = may_end and last
-        if result.startswith("LỖI: "):
+        if failed:
             error = result.removeprefix("LỖI: ")
         messages.append({"role": "tool", "tool_call_id": call.get("id") or "", "content": result})
     return may_end, error
@@ -304,7 +313,7 @@ async def _model_turn(
 ) -> str:
     """The text of the answer. Raises LlmError or AssistantError."""
     started = time.monotonic()
-    used_tools = corrected = False
+    used_tools = corrected = cut_off = False
     error = ""
     for _ in range(MAX_MODEL_CALLS):
         if time.monotonic() - started > MAX_SECONDS:
@@ -315,6 +324,15 @@ async def _model_turn(
         await db.commit()  # keeps finished steps; no connection waits for the model
         # Before any tool ran, a text still has to pass the check below.
         reply = await _ask(model, messages, answer, trace, step, show_text=used_tools)
+        if reply.finish_reason == "length":
+            # Arguments may be cut off as well, so nothing of it is used.
+            step.log("Model suy nghĩ quá dài nên câu trả lời bị cắt, không dùng")
+            step.end("Làm lại", ok=False)
+            if cut_off:
+                break
+            cut_off = True
+            messages.append({"role": "user", "content": _CUT_OFF})
+            continue
         if reply.tool_calls:
             used_tools = True
             step.end(f"{len(reply.tool_calls)} việc")
@@ -326,7 +344,11 @@ async def _model_turn(
         if text and (used_tools or not _CLAIM.search(text)):
             step.end("Trả lời")
             return text
-        step.log("Câu trả lời nói đã làm nhưng chưa có việc nào chạy, nên không dùng")
+        step.log(
+            "Câu trả lời nói đã làm nhưng chưa có việc nào chạy, nên không dùng"
+            if text
+            else "Model trả lời trống"
+        )
         step.end("Làm lại", ok=False)
         if corrected:
             break
@@ -341,6 +363,11 @@ async def _model_turn(
         ]
     if tools.state.actions or tools.state.undone:
         return _closing_text(tools.state)
+    if tools.state.tables:
+        raise AssistantError(
+            "Tôi chưa trả lời được câu này và chưa thay đổi gì. Bảng kèm theo là tình trạng thật "
+            "lúc này. Bạn nói rõ cần khoá hay mở tuyến nào, ngày nào nhé."
+        )
     raise AssistantError(error or "Tôi chưa làm được yêu cầu này. Hãy ghi rõ tuyến, giờ và ngày.")
 
 
@@ -384,7 +411,19 @@ async def undo_last(db: AsyncSession, session_id: int) -> list[str]:
         raise AssistantError(
             "Phiên này chưa có thao tác nào để hoàn tác. Thao tác cũ nằm trong Nhật ký thao tác."
         )
-    return [(await undo(db, i)).summary for i, message_id in rows if message_id == rows[0][1]]
+    undone = [await undo(db, i) for i, message_id in rows if message_id == rows[0][1]]
+    await db.flush()
+    return [f"{a.summary}{await _still_closed(db, a)}" for a in undone]
+
+
+async def _still_closed(db: AsyncSession, a: AssistantAction) -> str:
+    """Trips can stay closed after an undo, by a closure that was there before."""
+    if a.kind != "close":
+        return ""
+    left = await actions.closures_text(
+        db, a.payload["trip_ids"], actions._ranges(a.payload["ranges"])
+    )
+    return f". Vẫn còn khoá từ trước, không thuộc lệnh này: {left}" if left else ""
 
 
 async def _answer(

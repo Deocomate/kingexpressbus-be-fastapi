@@ -46,6 +46,7 @@ def _saturdays(year: int, month: int) -> list[str]:
 
 # (messages, expected actions of the last one). An action is checked by the
 # parts given: kind, trips (count), days ([[start, end], ...]), plus payload keys.
+# None = any answer that does not close trips going north.
 CASES: list[tuple[list[str], list[dict] | None]] = [
     (["Set hết vé chuyến 22h Hà Nội đi Sapa ngày mai"],
      [{"kind": "close", "routes": ["Hà Nội - Sapa"], "times": ["22:00"], "type": "sold_out",
@@ -85,6 +86,20 @@ CASES: list[tuple[list[str], list[dict] | None]] = [
      [{"kind": "close", "without": "Hà Nội - Sapa", "days": [[TOMORROW, TOMORROW]]}]),
     (["Phụ thu 50k tuyến Hà Nội - Sapa ngày 1/1 tên Tết dương", "ok", "đổi lên 80k nhé"],
      [{"kind": "surcharge_add", "routes": ["Hà Nội - Sapa"], "amount": 80000, "replaces": 1}]),
+    # Said by the owner in December 2026; each of these went wrong once.
+    (["Ngày mai và ngày kia hết sạch xe vào đà nẵng, hội an, phong nha, huế rồi\n"
+      "Khóa hết tất cả cả chuyến cho tôi"],
+     [{"kind": "close", "way": "vao_trung", "days": [[TOMORROW, DAY_AFTER]]}]),
+    (["Ngày mai và ngày kia hết sạch xe vào đà nẵng, hội an, phong nha, huế rồi",
+      "Ô, những chuyến về Hà Nội (Về bắc thì vẫn còn chỗ) Chỉ những chuyến vào trung thì mới hết "
+      "thôi!"], None),
+    (["Tối mai hết các chuyến cabin 22 vip miền trung rồi, khóa hết"],
+     [{"kind": "close", "way": "vao_trung", "days": [[TOMORROW, TOMORROW]]}]),
+    (["Khóa hết mấy chuyến cabin miền trung ngày mai, chỉ để lại xe 32 và xe gn thường thôi",
+      "Chiều lên Hà Nội thì còn chỗ"], None),
+    (["Khoá hết các chuyến từ Sa Pa đến miền Trung ngày mai, đến Hà nội thì vẫn giữ"],
+     [{"kind": "close", "routes": ["Sapa - Phong Nha", "Sapa - Huế", "Sapa - Đà Nẵng",
+       "Sapa - Hội An"], "days": [[TOMORROW, TOMORROW]]}]),
     (["khoá chuyến 21h Hà Nội Ninh Bình mai"], []),
     (["mai Hà Nội Sapa còn chuyến nào trống nhiều nhất?"], []),
     (["đang khoá những chuyến nào, có phụ thu gì không"], []),
@@ -156,6 +171,9 @@ def _mismatch(action, want: dict, trips: dict) -> str | None:
     by_route = {int(i) for i in p.get("routes", {})}
     ids = set(p.get("trip_ids") or [int(i) for i in p.get("prices", p.get("trips", {}))])
     ids |= {t.id for t in trips.values() if t.route_id in by_route}
+    if "way" in want:
+        wrong = {trips[i].route for i in ids if trips[i].way != want["way"]}
+        return f"sai chiều: {', '.join(sorted(wrong))}" if wrong or not ids else None
     if "amount" in want:
         amounts = set(p["routes"].values()) | set(p["trips"].values())
         if amounts != {want["amount"]}:
@@ -245,7 +263,11 @@ async def _run(chat: bool, only: str, part: str) -> None:
                     _, acts = await _say(db, text, user_id)
                 checked += 1
                 problems = [m for a, w in zip(acts, want or []) if (m := _mismatch(a, w, trips))]
-                if len(acts) != len(want or []):
+                if want is None:
+                    ways = {trips[i].way for a in acts for i in a.payload.get("trip_ids") or []}
+                    if a_kind := [a.kind for a in acts if a.kind == "close" and "ra_bac" in ways]:
+                        problems.append(f"{a_kind} gồm chiều ra Bắc")
+                elif len(acts) != len(want):
                     problems.append(f"{len(acts)} thao tác, cần {len(want or [])}")
                 failed += bool(problems)
                 print("       " + ("SAI: " + "; ".join(problems) if problems else "ĐÚNG"))

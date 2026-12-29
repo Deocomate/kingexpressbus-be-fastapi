@@ -11,7 +11,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import delete, select, update
 
-from app.application.assistant import agent, setup
+from app.application.assistant import agent, scope, setup
 from app.core.config import get_settings
 from app.infrastructure.llm.openrouter import LlmError, LlmReply
 from app.infrastructure.persistence.models import (
@@ -49,6 +49,8 @@ class FakeModel:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        if isinstance(reply, LlmReply):
+            return reply
         if isinstance(reply, str):
             on_delta("text", reply)
             return LlmReply(text=reply, model="fake", cost_usd=0.001, prompt_tokens=100)
@@ -379,6 +381,92 @@ async def test_confirm_modes(admin_client, model, trips) -> None:
     await admin_client.put(f"{URL}/settings", json={**SETTINGS, "confirm_mode": "never"})
     model.will([surcharge()])
     assert (await say(admin_client, "phụ thu"))["actions"][0]["status"] == "applied"
+
+
+@pytest.fixture
+def central(monkeypatch) -> None:
+    """Bot B lies in the centre: early and late go in, back comes out."""
+    monkeypatch.setattr(scope, "CENTRAL", {"botb": 1})
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "way"),
+    [
+        ("Hà Nội", "Huế", "vao_trung"), ("Sapa", "Phong Nha", "vao_trung"),
+        ("Huế", "Đà Nẵng", "vao_trung"), ("Hội An", "Huế", "ra_bac"),
+        ("Phong Nha", "Ninh Bình", "ra_bac"), ("Hà Nội", "Sapa", ""),
+    ],
+)  # fmt: skip
+def test_way_of_a_route(start, end, way) -> None:
+    assert scope.way_of(start, end) == way
+
+
+@pytest.mark.parametrize(
+    ("text", "ways"),
+    [
+        ("hết sạch xe vào đà nẵng, hội an, phong nha, huế rồi", {"vao_trung"}),
+        ("Tất cả chuyến vào miền trung nay hết vé rồi", {"vao_trung"}),
+        ("Khoá hết các chuyến từ Sa Pa đến miền Trung", {"vao_trung"}),
+        ("Chiều lên Hà Nội thì còn chỗ", {"ra_bac"}),
+        ("chuyến về Hà Nội còn chỗ, chỉ những chuyến vào trung mới hết", {"vao_trung", "ra_bac"}),
+        ("khoá cabin miền trung", set()),
+        ("khoá vào ngày 30 tuyến Huế - Hà Nội", set()),
+        ("khoá Hà Nội đi Huế và Huế đi Hà Nội", set()),
+    ],
+)
+def test_ways_staff_wrote(text, ways) -> None:
+    assert scope.mentioned_ways(text) == ways
+
+
+async def test_only_the_direction_staff_named(admin_client, model, trips, central) -> None:
+    both = ["* - Bot B", "Bot B - *"]
+    model.will([close(both, 1)], [close(both, 1, direction="vao_trung")])
+    action = (await say(admin_client, "mai hết xe vào miền trung rồi"))["actions"][0]
+    assert "ngược lại (Bot B - Bot A)" in model.seen[1][-1]["content"]
+    assert action["status"] == "applied"
+    assert action["card"]["scope"] == "2 chuyến, 1 tuyến (chỉ chiều vào miền Trung)"
+    assert {b[0] for b in await blocks()} == {trips["early"], trips["late"]}
+
+    # A model that insists needs a person.
+    model.will([close(both, 2)], [close(both, 2)])
+    answer = await say(admin_client, "ngày kia hết xe vào miền trung")
+    assert answer["actions"][0]["status"] == "pending"
+
+
+async def test_older_closures_are_named(admin_client, model, trips, central) -> None:
+    async with AsyncSessionLocal() as db:
+        days = {"start_date": TODAY + timedelta(days=1), "end_date": TODAY + timedelta(days=2)}
+        for name in ("early", "back"):
+            db.add(TripBlock(trip_id=trips[name], block_type="sold_out", note="Lễ", **days))
+        await db.commit()
+    model.will([close(["*"], 1, direction="vao_trung")])
+    action = (await say(admin_client, "hết xe vào miền trung mai"))["actions"][0]
+    assert "Chiều ngược lại đang bị khoá sẵn" in action["card"]["warnings"][0]
+
+    # Undo alone does not end a correction, and says what stays closed.
+    undo = ("undo_last", {"last_step": False})
+    model.will([undo], [("trip_status", {"routes": AB, "date": day(1)})], "Còn khoá từ trước.")
+    await say(admin_client, "sao vẫn khoá")
+    assert "Vẫn còn khoá từ trước, không thuộc lệnh này: 1 chuyến" in model.seen[-2][-1]["content"]
+    status = model.seen[-1][-1]["content"]
+    assert "ghi chú “Lễ”, khoá ở trang quản trị, không qua trợ lý" in status
+
+
+async def test_a_cut_off_answer_is_never_run(admin_client, model, trips) -> None:
+    fn = {"name": "close_trips", "arguments": json.dumps(close(AB, 1)[1])}
+    cut = LlmReply(text="", tool_calls=[{"id": "x", "type": "function", "function": fn}])
+    cut.finish_reason = "length"
+    model.will(cut, cut)
+    answer = await say(admin_client, "khoá")
+    assert answer["is_error"] and answer["actions"] == []
+    assert await blocks() == []
+
+
+async def test_a_list_sent_as_text(admin_client, model, trips) -> None:
+    model.will([close(json.dumps(AB), 1)])
+    assert (await say(admin_client, "khoá"))["actions"][0]["status"] == "applied"
+    model.will([close('["Bot A - Bot B",', 2)], "Bạn nói lại giúp tôi.")  # cut off
+    assert (await say(admin_client, "khoá"))["actions"] == []
 
 
 async def test_look_ups(admin_client, model, trips) -> None:

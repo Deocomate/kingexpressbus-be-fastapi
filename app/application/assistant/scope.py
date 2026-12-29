@@ -7,6 +7,7 @@ real choices, so a wrong guess cannot change another trip.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections import defaultdict
@@ -21,6 +22,10 @@ from app.infrastructure.persistence.models import Bus, Province, Route, Trip
 
 MAX_DAYS_AHEAD = 400
 BLOCK_NAMES = {"sold_out": "hết vé", "off_day": "nghỉ chạy"}
+# Central cities from north to south. A trip between two of them has a direction
+# too: Hội An - Huế is a stop of the bus to Hà Nội, not a bus into the centre.
+CENTRAL = {"phongnha": 1, "hue": 2, "danang": 3, "hoian": 4}
+WAYS = {"vao_trung": "vào miền Trung", "ra_bac": "ra Bắc"}
 _WEEKDAYS = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
 
 Range = tuple[date, date]
@@ -41,6 +46,7 @@ class TripRow:
     bus: str
     seats: int
     price: int
+    way: str = ""  # key of WAYS, empty for trips outside the centre
 
 
 @dataclass
@@ -82,7 +88,17 @@ def _squeeze(text: str) -> str:
     return fold(text).replace(" ", "")
 
 
+def way_of(start: str, end: str) -> str:
+    a, b = CENTRAL.get(_squeeze(start), 0), CENTRAL.get(_squeeze(end), 0)
+    if a == b:
+        return ""
+    return "vao_trung" if b > a else "ra_bac"
+
+
 async def load_catalog(db: AsyncSession) -> Catalog:
+    cities = {
+        i: n.strip() for i, n in await db.execute(select(Province.id, Province.name))
+    }
     rows = await db.execute(
         select(Trip, Route, Bus.name, Bus.seat_count)
         .join(Route, Trip.route_id == Route.id)
@@ -101,19 +117,24 @@ async def load_catalog(db: AsyncSession) -> Catalog:
             bus=bus.strip(),
             seats=int(seats),
             price=int(t.price or 0),
+            way=way_of(cities.get(r.province_start_id, ""), cities.get(r.province_end_id, "")),
         )
         for t, r, bus, seats in rows
     ]
     sizes: dict[int, int] = defaultdict(int)
     for t in trips:
         sizes[t.route_id] += 1
-    cities = (await db.execute(select(Province.id, Province.name))).all()
-    return Catalog(trips, {i: n.strip() for i, n in cities}, dict(sizes))
+    return Catalog(trips, cities, dict(sizes))
 
 
 def as_list(value: Any) -> list[str]:
     if value is None or value == "":
         return []
+    if isinstance(value, str) and value.lstrip().startswith("["):
+        try:  # some models send a list as text
+            value = json.loads(value)
+        except ValueError:
+            pass  # cut off: fails later instead of acting on a part of it
     items = value if isinstance(value, list) else [value]
     return [str(v).strip() for v in items if str(v).strip()]
 
@@ -135,6 +156,8 @@ def _city(catalog: Catalog, text: str) -> int | None:
 
 
 def _route_matches(catalog: Catalog, spec: str) -> set[int]:
+    if spec.startswith("["):  # a list that was cut off, see as_list
+        raise AssistantError("Danh sách tuyến bị cắt giữa chừng. Gọi lại với danh sách đầy đủ.")
     if spec == "*":
         return {t.id for t in catalog.trips}
     if m := re.fullmatch(r"#\s*(\d+)", spec):
@@ -190,6 +213,14 @@ def select_trips(catalog: Catalog, args: dict[str, Any]) -> Selection:
     singles = routes + except_routes
     trips = [t for t in catalog.trips if t.id in wanted - excluded]
 
+    way = str(args.get("direction") or "").strip()
+    if way:
+        if way not in WAYS:
+            raise AssistantError("direction phải là vao_trung hoặc ra_bac.")
+        trips = [t for t in trips if t.way == way]
+        if not trips:
+            raise AssistantError(f"Các tuyến này không có chuyến nào chiều {WAYS[way]}.")
+
     times = as_list(args.get("times"))
     if times:
         in_scope, chosen = trips, set()
@@ -222,7 +253,7 @@ def select_trips(catalog: Catalog, args: dict[str, Any]) -> Selection:
         raise AssistantError("Không có chuyến nào khớp yêu cầu.")
     return Selection(
         trips=trips,
-        everything=len(trips) == len(catalog.trips) and not (times or buses or excluded),
+        everything=len(trips) == len(catalog.trips) and not (times or buses or excluded or way),
         whole_routes=not (times or buses or any(s.startswith("#") for s in singles)),
     )
 
@@ -245,12 +276,44 @@ def _departures(rows: list[TripRow], catalog: Catalog) -> str:
     return f"{len(rows)} chuyến: " + ", ".join(f"{t.start:%H:%M}" for t in rows)
 
 
+def ways_text(trips: list[TripRow]) -> str:
+    """'chỉ chiều vào miền Trung', or how many trips go each way."""
+    counts = {w: sum(t.way == w for t in trips) for w in WAYS}
+    ways = [w for w, n in counts.items() if n]
+    if not ways:
+        return ""
+    if len(ways) == 1 and counts[ways[0]] == len(trips):
+        return f"chỉ chiều {WAYS[ways[0]]}"
+    return ", ".join(f"{counts[w]} chuyến {WAYS[w]}" for w in ways)
+
+
+_CENTRAL_WORDS = r"(?:trung|hue|da nang|hoi an|phong nha)"
+_SAID_WAYS = {
+    "vao_trung": re.compile(
+        rf"\bvao (?:(?:mien|trong|cac|tp|thanh pho) )*{_CENTRAL_WORDS}\b"
+        r"|\b(?:den|xuong|di) mien trung\b|\bchieu vao\b"
+    ),
+    "ra_bac": re.compile(
+        r"\b(?:ra|ve|len) (?:(?:mien|ngoai|lai) )*(?:bac|ha noi|hn|sa ?pa|ninh binh)\b|\bchieu ra\b"
+    ),
+}
+
+
+def mentioned_ways(text: str) -> set[str]:
+    """Directions written out in a message, read by code like `mentioned_days`."""
+    plain = fold(text)
+    return {way for way, words in _SAID_WAYS.items() if words.search(plain)}
+
+
 def in_words(trips: list[TripRow], catalog: Catalog, everything: bool = False) -> str:
     if everything:
         return f"tất cả {len(trips)} chuyến"
     rows = describe(trips, catalog)
     text = "; ".join(f"{r['label']} ({r['value']})" for r in rows[:3])
-    return text + (f"; và {len(rows) - 3} tuyến khác" if len(rows) > 3 else "")
+    if len(rows) <= 3:
+        return text
+    ways = ways_text(trips)
+    return f"{text}; và {len(rows) - 3} tuyến khác" + (f" ({ways})" if ways else "")
 
 
 # ---------------------------------------------------------------- dates

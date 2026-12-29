@@ -30,10 +30,12 @@ from app.application.assistant.scope import (
     in_words,
     money,
     subtract,
+    ways_text,
 )
 from app.application.assistant.tickets import apply_ticket, undo_ticket
 from app.application.booking.booking_tickets import sold_seats
 from app.infrastructure.persistence.models import (
+    AssistantAction,
     HolidaySurcharge,
     HolidaySurchargeRoute,
     HolidaySurchargeTrip,
@@ -44,7 +46,7 @@ from app.infrastructure.persistence.models import (
 # Above either, a closure waits for a click in "smart" mode.
 BIG_TRIPS = 30
 BIG_DAYS = 7
-CARD_ROWS = 8
+CARD_ROWS = 20  # staff must see every route they are about to close
 MAX_BLOCK_ROWS = 4000
 MIN_PRICE, MAX_PRICE = 10_000, 20_000_000
 MIN_AMOUNT, MAX_AMOUNT = 1_000, 5_000_000
@@ -98,7 +100,8 @@ def count_text(sel: Selection) -> str:
     routes = len({t.route_id for t in sel.trips})
     if sel.everything:
         return f"Tất cả {len(sel.trips)} chuyến"
-    return f"{len(sel.trips)} chuyến, {routes} tuyến"
+    ways = ways_text(sel.trips)
+    return f"{len(sel.trips)} chuyến, {routes} tuyến" + (f" ({ways})" if ways else "")
 
 
 async def _booked(db: AsyncSession, trip_ids: list[int], ranges: list[Range]) -> int:
@@ -139,6 +142,52 @@ def _missing(
     return left
 
 
+async def closures_text(
+    db: AsyncSession, trip_ids: list[int] | None, ranges: list[Range]
+) -> str:
+    """Which closures cover these trips and where each came from; empty = none.
+
+    The same day can be closed by several people, so "why is it still closed"
+    needs more than yes or no.
+    """
+    blocks = await _blocks(db, trip_ids, ranges)
+    if not blocks:
+        return ""
+    ours: set[int] = set()
+    for undo_data in await db.scalars(
+        select(AssistantAction.undo).where(
+            AssistantAction.kind.in_(("close", "open")), AssistantAction.status == "applied"
+        )
+    ):
+        ours |= {c["id"] for c in (undo_data or {}).get("created", [])}
+    groups: dict[tuple, list[TripBlock]] = defaultdict(list)
+    for b in blocks:
+        key = (b.start_date, b.end_date, b.block_type, b.note or "", b.id in ours)
+        groups[key].append(b)
+    parts = []
+    for (start, end, kind, note, by_chat), rows in list(groups.items())[:6]:
+        everyone = any(b.trip_id is None for b in rows)
+        who = "tất cả chuyến" if everyone else f"{len({b.trip_id for b in rows})} chuyến"
+        parts.append(
+            f"{who} khoá {BLOCK_NAMES.get(kind, kind)} {dates_text([(start, end)])}"
+            + (f", ghi chú “{note[:60]}”" if note else "")
+            + (", khoá qua trợ lý" if by_chat else ", khoá ở trang quản trị, không qua trợ lý")
+        )
+    return "; ".join(parts)
+
+
+async def _other_way(
+    db: AsyncSession, catalog: Catalog, sel: Selection, ranges: list[Range]
+) -> list[str]:
+    """Warn when the way back, which staff did not ask to close, is closed as well."""
+    pairs = {(t.end_id, t.start_id) for t in sel.trips if t.way}
+    chosen = {t.id for t in sel.trips}
+    back = [t.id for t in catalog.trips if (t.start_id, t.end_id) in pairs and t.id not in chosen]
+    if not back or not (found := await closures_text(db, back, ranges)):
+        return []
+    return [f"Chiều ngược lại đang bị khoá sẵn từ trước: {found}. Còn chỗ thì nhắn tôi mở lại."]
+
+
 async def plan_close(
     db: AsyncSession, catalog: Catalog, sel: Selection, ranges: list[Range], block_type: str,
     note: str | None,
@@ -160,6 +209,7 @@ async def plan_close(
             f"Đã có {booked} vé đặt trong các chuyến này. Vé đã đặt vẫn giữ nguyên"
             + (", cần liên hệ khách." if block_type == "off_day" else ".")
         )
+    warnings += await _other_way(db, catalog, sel, ranges)
     when = dates_text(ranges)
     return Plan(
         kind="close",

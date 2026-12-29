@@ -84,7 +84,8 @@ def model_settings(
             or settings.openrouter_api_key,
             "openrouter_model": chosen,
             "openrouter_fallback_models": fallback,
-            "openrouter_max_tokens": 900,
+            # Reasoning counts too; at 900 an answer was cut off in the middle of a call.
+            "openrouter_max_tokens": 3000,
             "openrouter_timeout_seconds": 40,
         }
     )

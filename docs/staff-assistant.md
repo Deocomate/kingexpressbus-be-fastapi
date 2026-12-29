@@ -18,6 +18,16 @@ hội thoại). Model chạy qua OpenRouter, cài ở `/quan-tri/cai-dat-tro-ly`
 Server tự đọc "ngày mai", "30/12"… trong câu chat và so với ngày model chọn
 (`mentioned_days`). Lệch thì model phải làm lại; vẫn lệch thì luôn phải có người xác nhận.
 
+## Chiều vào miền Trung / ra Bắc
+
+Mỗi chuyến có một chiều (`scope.way_of`) theo thứ tự Phong Nha, Huế, Đà Nẵng, Hội An. Hội An - Huế
+là chặng của xe ra Bắc nên không bị khoá cùng "xe vào Huế". Model chọn bằng `direction`, còn server
+tự đọc chiều trong câu chat (`mentioned_ways`): lệnh có chuyến chiều ngược lại bị trả về, model vẫn
+giữ thì phải có người xác nhận.
+
+Hoàn tác, thẻ khoá và `trip_status` đều nói rõ khoá nào có từ trước và do đâu (`closures_text`).
+Câu trả lời bị cắt vì hết token không bao giờ được thực hiện.
+
 ## Xuất vé
 
 "Xuất vé cho John +44 7911 123456, 22h Hà Nội - Sapa mai, 1 cabin đôi, đã ck" → `issue_ticket`

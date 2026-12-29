@@ -20,6 +20,7 @@ from app.application.assistant.scope import (
     AssistantError,
     Catalog,
     Plan,
+    WAYS,
     Range,
     TripRow,
     as_list,
@@ -28,6 +29,7 @@ from app.application.assistant.scope import (
     describe,
     load_catalog,
     mentioned_days,
+    mentioned_ways,
     money,
     parse_dates,
     select_trips,
@@ -50,6 +52,11 @@ _SCOPE = {
     "times": _LIST,
     "bus": _LIST,
     "except_routes": _LIST,
+    "direction": {
+        "type": "string",
+        "enum": list(WAYS),
+        "description": "only trips going this way, for trips to, from or inside miền Trung",
+    },
 }
 _DATES = {"dates": _LIST}
 _PRICE = {
@@ -161,7 +168,12 @@ TOOLS = [
         date={"type": "string"},
     ),
     _tool("list_rules", "All closed dates and surcharges from today on.", []),
-    _tool("undo_last", "Undo the last change made in this chat.", []),
+    _tool(
+        "undo_last",
+        "Undo the last change made in this chat. Only that change: older closures stay.",
+        ["last_step"],
+        **_LAST,
+    ),
 ]
 LABELS = {
     "issue_ticket": "Xuất vé",
@@ -179,6 +191,7 @@ _ARG_NAMES = {
     "route": "tuyến",
     "routes": "tuyến",
     "except_routes": "trừ",
+    "direction": "chiều",
     "times": "giờ",
     "time": "giờ",
     "bus": "loại xe",
@@ -210,7 +223,10 @@ def _request_text(args: dict[str, Any]) -> str:
         for key, name in _ARG_NAMES.items()
         if (values := as_list(args.get(key))) and values != ["0"]
     ]
-    return ", ".join(parts).replace("tuyến *", "tất cả tuyến")
+    text = ", ".join(parts).replace("tuyến *,", "tất cả tuyến,")
+    for way, name in WAYS.items():
+        text = text.replace(f"chiều {way}", f"chiều {name}")
+    return text
 
 
 def _price_rule(args: dict[str, Any]) -> actions.PriceRule:
@@ -264,7 +280,8 @@ class AssistantTools:
         self._catalog: Catalog | None = None
         self._text, self._heard = text, heard
         self._said_days = mentioned_days(text, self.today)
-        self._warned = self._doubtful = False
+        self._said_ways = mentioned_ways(text)
+        self._warned = self._warned_way = self._doubtful = False
         self.state = TurnState()
 
     def now(self) -> datetime:
@@ -282,10 +299,11 @@ class AssistantTools:
     def _dates(self, value: Any) -> list[Range]:
         """The dates asked for, compared with the days the staff wrote."""
         ranges = parse_dates(value, self.today)
-        self._doubtful = bool(self._said_days) and not any(
+        other_day = bool(self._said_days) and not any(
             a <= day <= b for a, b in ranges for day in self._said_days
         )
-        if self._doubtful and not self._warned:
+        self._doubtful = self._doubtful or other_day
+        if other_day and not self._warned:
             self._warned = True
             said = ", ".join(day_text(d) for d in sorted(self._said_days))
             raise AssistantError(
@@ -293,6 +311,23 @@ class AssistantTools:
                 "Sửa ngày rồi gọi lại; nếu chắc chắn đúng thì gọi lại y như cũ."
             )
         return ranges
+
+    def _check_way(self, trips: list[TripRow]) -> None:
+        """Staff named one direction: trips going the other way are a mistake."""
+        if len(self._said_ways) != 1:
+            return
+        said = next(iter(self._said_ways))
+        wrong = [t for t in trips if t.way and t.way != said]
+        if not wrong:
+            return
+        self._doubtful = True
+        if not self._warned_way:
+            self._warned_way = True
+            names = ", ".join(list(dict.fromkeys(t.route for t in wrong))[:6])
+            raise AssistantError(
+                f"Nhân viên chỉ nói chiều {WAYS[said]}, nhưng lệnh có {len(wrong)} chuyến chiều "
+                f"ngược lại ({names}). Gọi lại với direction={said}."
+            )
 
     def _log(self, text: str) -> None:
         if self._step is not None:
@@ -333,7 +368,8 @@ class AssistantTools:
                     self.state.undone += done
                     for summary in done:
                         self._log(f"Đã trả lại: {summary}")
-                    return "Đã hoàn tác: " + "; ".join(done), True
+                    # Undoing is often only half of a correction.
+                    return "ĐÃ HOÀN TÁC: " + "; ".join(done), args.get("last_step") is True
         except AssistantError as exc:
             return f"LỖI: {exc}", False
         return f"LỖI: không có công cụ {name}", False
@@ -361,6 +397,7 @@ class AssistantTools:
             )
         sel = select_trips(catalog, args)
         self._log(f"Tìm thấy {actions.count_text(sel).lower()}")
+        self._check_way(sel.trips)
         if name == "set_base_price":
             return await actions.plan_base_price(self._db, catalog, sel, _price_rule(args))
         ranges = self._dates(args.get("dates"))
@@ -394,7 +431,7 @@ class AssistantTools:
             self._log(warning)
         undo = None if ask else await actions.apply(self._db, plan.kind, plan.payload)
         if ask and self._doubtful:
-            self._log("Ngày khác với ngày bạn viết, nên cần bạn xác nhận")
+            self._log("Ngày hoặc chiều khác với câu bạn viết, nên cần bạn xác nhận")
         elif ask:
             self._log("Đã tính xong, chưa ghi gì. Cần bạn xác nhận")
         else:
@@ -436,8 +473,12 @@ class AssistantTools:
             )
         }
         title = f"Tình trạng {day_text(day)}"
+        source = await actions.closures_text(self._db, ids, [(day, day)])
+        source = f"\nNguồn khoá: {source}" if source else ""
+        if source:
+            self._log(source.strip())
         if len(ids) > STATUS_TRIPS:
-            return self._status_by_route(title, sel.trips, blocks, booked)
+            return self._status_by_route(title, sel.trips, blocks, booked) + source
 
         now = self.now()
         rows, lines = [], []
@@ -461,7 +502,7 @@ class AssistantTools:
             rows.append({"label": f"{t.route} {t.start:%H:%M} {t.bus}", "value": value})
             lines.append(f"#{t.id} {t.route} {t.start:%H:%M} {t.bus}: {value}")
         self.state.tables.append({"title": title, "rows": rows, "more": 0})
-        return title + "\n" + "\n".join(lines)
+        return title + "\n" + "\n".join(lines) + source
 
     def _status_by_route(
         self, title: str, trips: list[TripRow], blocks: dict[int, TripBlock], booked: dict[int, int]
