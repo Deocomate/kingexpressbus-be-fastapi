@@ -10,8 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.infrastructure.mail.mail_sender import MailSender, get_mail_sender
-from app.infrastructure.persistence.models import FailedMailJob, MailJob
+from app.infrastructure.mail.mail_sender import (
+    MailSender,
+    SendProblem,
+    get_mail_sender,
+)
+from app.infrastructure.persistence.models import (
+    BookingMailLog,
+    FailedMailJob,
+    MailJob,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +87,30 @@ async def claim_next_mail_job(
     return job
 
 
-async def complete_mail_job(db: AsyncSession, job: MailJob) -> None:
+def _log_booking_mail(
+    db: AsyncSession, job: MailJob, status: str, error: str | None = None
+) -> None:
+    """Add the outcome to the booking's history (the caller commits)."""
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    # Only bus bookings carry an id (not hotel, tour or staff mail).
+    if not payload.get("booking_id"):
+        return
+    db.add(
+        BookingMailLog(
+            booking_id=int(payload["booking_id"]),
+            kind=str(payload.get("kind") or "")[:64],
+            recipient=str((payload.get("to") or [""])[0])[:255],
+            status=status,
+            error=error[:4000] if error else None,
+            created_at=_utcnow(),
+        )
+    )
+
+
+async def complete_mail_job(
+    db: AsyncSession, job: MailJob, *, problem: SendProblem | None = None
+) -> None:
+    _log_booking_mail(db, job, *(problem or ("sent",)))
     await db.delete(job)
     await db.commit()
 
@@ -100,6 +131,7 @@ async def fail_or_retry_mail_job(
                 failed_at=_utcnow(),
             )
         )
+        _log_booking_mail(db, job, "failed", error)
         await db.delete(job)
         await db.commit()
         logger.error(
@@ -142,13 +174,13 @@ async def process_mail_job(
 
     mailer = sender or get_mail_sender(settings)
     try:
-        await mailer.send(to=to, subject=subject, html=html)
+        problem = await mailer.send(to=to, subject=subject, html=html)
     except Exception as exc:
         await fail_or_retry_mail_job(db, job, error=str(exc), settings=settings)
         return False
 
-    await complete_mail_job(db, job)
-    return True
+    await complete_mail_job(db, job, problem=problem)
+    return problem is None
 
 
 async def process_one_available(

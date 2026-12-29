@@ -7,12 +7,12 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, status
 
 from app.application.booking import booking_admin_query as booking_query
-from app.application.booking import payment_expiry
+from app.application.booking import booking_mail_history, payment_expiry
 from app.core.deps import AppSettings, DbSession
 from app.presentation.api.v1.admin.bookings._shared import booking_out
 from app.presentation.api.v1.admin.deps import AdminUser
 from app.presentation.schemas.admin_common import Paginated
-from app.presentation.schemas.booking import AdminBookingOut
+from app.presentation.schemas.booking import AdminBookingOut, BookingEmailOut
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
 
@@ -96,3 +96,15 @@ async def admin_get_booking(
     await booking_query.attach_trip_details(db, [booking])
     payment_expiry.attach_payment_state([booking], settings)
     return booking_out(booking)
+
+
+@router.get("/{booking_id}/emails", response_model=list[BookingEmailOut])
+async def admin_booking_emails(
+    booking_id: int,
+    db: DbSession,
+    _admin: AdminUser,
+) -> list[BookingEmailOut]:
+    if await booking_query.get_booking_by_id(db, booking_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    rows = await booking_mail_history.list_booking_emails(db, booking_id)
+    return [BookingEmailOut(**row) for row in rows]

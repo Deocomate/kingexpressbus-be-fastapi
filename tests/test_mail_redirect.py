@@ -15,6 +15,7 @@ async def _send(monkeypatch, **overrides):
 
     async def fake_send(message, **_kwargs):
         sent.append(message)
+        return {}, "OK"
 
     monkeypatch.setattr(mail_sender.aiosmtplib, "send", fake_send)
     settings = Settings(

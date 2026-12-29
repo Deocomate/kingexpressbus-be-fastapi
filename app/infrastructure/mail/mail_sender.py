@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from email.message import EmailMessage
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import aiosmtplib
 
@@ -13,21 +13,32 @@ from app.core.config import Settings
 logger = logging.getLogger(__name__)
 
 
+class SendProblem(NamedTuple):
+    """The first recipient (the customer) did not get the mail, without an error."""
+
+    status: str  # skipped | failed
+    reason: str
+
+
 class MailSender(Protocol):
-    async def send(self, *, to: list[str], subject: str, html: str) -> None: ...
+    async def send(
+        self, *, to: list[str], subject: str, html: str
+    ) -> SendProblem | None: ...
 
 
 class SmtpMailSender:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
-    async def send(self, *, to: list[str], subject: str, html: str) -> None:
+    async def send(
+        self, *, to: list[str], subject: str, html: str
+    ) -> SendProblem | None:
         if not self._settings.mail_username or not self._settings.mail_password:
             logger.info(
                 "SMTP skipped (missing MAIL_USERNAME/MAIL_PASSWORD)",
                 extra={"to": to, "subject": subject},
             )
-            return
+            return SendProblem("skipped", "SMTP chưa được cấu hình")
 
         message = EmailMessage()
         # Test bookings use made-up customers and the real admin address: keep
@@ -43,7 +54,9 @@ class SmtpMailSender:
         message["Subject"] = subject
         message.set_content(html, subtype="html")
 
-        await aiosmtplib.send(
+        # Raises only when every recipient is refused. No retry for a partly
+        # refused message: it would send the office copy again.
+        refused, _ = await aiosmtplib.send(
             message,
             hostname=self._settings.mail_host,
             port=self._settings.mail_port,
@@ -51,6 +64,9 @@ class SmtpMailSender:
             password=self._settings.mail_password,
             start_tls=self._settings.mail_use_tls,
         )
+        if to[0] in refused:
+            return SendProblem("failed", f"Máy chủ từ chối địa chỉ: {refused[to[0]]}")
+        return None
 
 
 class RecordingMailSender:

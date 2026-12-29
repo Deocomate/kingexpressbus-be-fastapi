@@ -130,6 +130,21 @@ class AdminBookingOut(BookingOut):
         return value
 
 
+class BookingEmailOut(BaseModel):
+    """One email of a booking. ``pending``: still queued (or waiting to retry)."""
+
+    kind: str
+    recipient: str
+    status: Literal["pending", "sent", "failed", "skipped"]
+    error: str | None = None
+    at: datetime
+
+    @field_validator("at")
+    @classmethod
+    def _naive_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
 class BookingReceiptOut(BaseModel):
     """Unauthenticated by-code lookup — no customer PII."""
 

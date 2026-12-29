@@ -18,7 +18,11 @@ from app.infrastructure.persistence.models.location import (
     Province,
     Stop,
 )
-from app.infrastructure.persistence.models.mail_queue import FailedMailJob, MailJob
+from app.infrastructure.persistence.models.mail_queue import (
+    BookingMailLog,
+    FailedMailJob,
+    MailJob,
+)
 from app.infrastructure.persistence.models.message_template import MessageTemplate
 from app.infrastructure.persistence.models.ops import Route, RouteStop, Trip, TripBlock
 from app.infrastructure.persistence.models.surcharge import (
@@ -49,6 +53,7 @@ __all__ = [
     "AssistantSettings",
     "Booking",
     "BookingExtraTicket",
+    "BookingMailLog",
     "Bus",
     "BusService",
     "District",
