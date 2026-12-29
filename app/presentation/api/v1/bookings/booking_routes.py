@@ -43,6 +43,7 @@ from app.presentation.schemas.booking import (
     BookingOut,
     BookingReceiptOut,
     PriceChangedOut,
+    TicketCheckOut,
 )
 
 router = APIRouter(tags=["bookings"])
@@ -150,6 +151,26 @@ async def get_booking_receipt_by_code(
         count_unknown_code(request)
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Booking not found")
     return BookingReceiptOut.model_validate(booking)
+
+
+def _masked(name: str) -> str:
+    """ "Ann Lee" -> "A*** L***": enough for the holder to recognise."""
+    return " ".join(f"{word[0]}***" for word in name.split())
+
+
+@router.get("/bookings/ticket/{code}", response_model=TicketCheckOut)
+async def check_ticket(code: str, request: Request, db: DbSession) -> TicketCheckOut:
+    """Public check behind the QR code printed on tickets."""
+    rate_limiter.hit(f"ticket-check:ip:{client_ip(request)}", limit=60)
+    block_code_guessing(request)
+    booking = await booking_query.get_booking_by_code(db, code)
+    if booking is None or booking.deleted_at is not None:
+        count_unknown_code(request)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+    await booking_query.attach_trip_details(db, [booking])
+    out = TicketCheckOut.model_validate(booking)
+    out.passenger = _masked(booking.customer_name)
+    return out
 
 
 @router.get("/bookings/{booking_id}", response_model=BookingOut)

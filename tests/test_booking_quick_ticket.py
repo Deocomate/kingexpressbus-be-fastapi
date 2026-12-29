@@ -112,6 +112,23 @@ async def test_quick_ticket_is_confirmed_paid_and_printable(
     assert mails == []
 
 
+async def test_ticket_qr_page_shows_the_trip_but_no_contact(admin_client, body) -> None:
+    booked = (await admin_client.post(URL, json=body)).json()
+    url = f"/api/v1/bookings/ticket/{booked['booking_code']}"
+    r = await admin_client.get(url)
+    assert r.status_code == 200, r.text
+    ticket = r.json()
+    assert (ticket["status"], ticket["quantity"]) == ("confirmed", 2)
+    assert (ticket["route_from"], ticket["route_to"]) == ("Quick A", "Quick B")
+    assert (ticket["trip_start_time"], ticket["pickup_stop_name"]) == ("21:30:00", "Office A")
+    assert ticket["passenger"] == "A*** L***"
+    for private in ("Ann", "912345678", "600000"):
+        assert private not in r.text
+
+    await admin_client.post(f"{URL}/trash", json={"ids": [booked["id"]]})
+    assert (await admin_client.get(url)).status_code == 404
+
+
 async def test_quick_ticket_unpaid_and_never_overbooks(admin_client, body) -> None:
     r = await admin_client.post(URL, json=body)
     assert r.status_code == 201, r.text

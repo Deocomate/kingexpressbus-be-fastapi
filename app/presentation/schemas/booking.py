@@ -160,6 +160,30 @@ class BookingReceiptOut(BaseModel):
     payment_status: str
 
 
+class TicketExtraOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    quantity: int
+    bus_name: str | None = None
+
+
+class TicketCheckOut(TicketExtraOut):
+    """What the QR code on a ticket shows to anyone: no contact details, no
+    price, no hotel address, and the passenger name masked."""
+
+    booking_code: str
+    status: str
+    booking_date: date
+    trip_start_time: time | None = None
+    route_name: str | None = None
+    route_from: str | None = None
+    route_to: str | None = None
+    pickup_stop_name: str | None = None
+    dropoff_stop_name: str | None = None
+    extra_tickets: list[TicketExtraOut] = []
+    passenger: str = ""
+
+
 class BookingCreateOut(BaseModel):
     success: bool = True
     booking_id: int
