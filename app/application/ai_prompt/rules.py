@@ -145,7 +145,7 @@ We are sorry, your hotel is outside the Old Quarter, so we cannot pick you up th
 DEFAULT_HOUSE_RULES = """GIỜ MỞ CỬA VĂN PHÒNG
 - Hà Nội, 19 Hàng Thiếc: 10:00 - 22:00.
 - Đà Nẵng, 28 đường 3/2: 10:00 - 16:00. Khách nhắn trước khi đến để nhân viên ra đón.
-- Sapa, 458 Điện Biên Phủ: khách đến trả tiền được, giờ mở cửa hỏi nhân viên.
+- Sapa: không còn văn phòng, không thu tiền tại Sapa. Đối diện 468 Điện Biên Phủ là bến xe (bus station), chỉ để đón trả khách.
 - Ninh Bình, 2a đường 27/7: khách đến trả tiền được, nhắn trước khi đến.
 - Tam Cốc: có điểm thu tiền, mở từ 10:00 sáng, nhân viên gửi vị trí cho khách.
 - Trả tại văn phòng bằng tiền mặt VND. Máy quẹt thẻ đang hỏng, không nhận thẻ.
@@ -156,7 +156,7 @@ GIỜ CÓ MẶT
 - Xe có thể đến trễ 15-20 phút do kẹt xe, nhất là ngày lễ.
 - Xe chạy qua nhiều điểm đón ở Hà Nội, điểm sau trung tâm sẽ đón muộn hơn. VD xe Sapa 7:00 sáng qua 14 Hoàng Quốc Việt khoảng 7:10 - 7:30.
 - Điểm đón Trần Quang Khải ở Hà Nội nằm cạnh ngân hàng LPBank.
-- Sapa: chỉ đón tại 458 Điện Biên Phủ (gần trung tâm), không đón tại khách sạn.
+- Sapa: chỉ đón tại bến xe (bus station) đối diện 468 Điện Biên Phủ (gần trung tâm), không đón tại khách sạn.
 
 XE
 - Cabin đôi rộng 0,9 m x dài 1,8 m, hơi nhỏ cho 2 người to cao. Khách cao trên 1,8 m nên đặt 2 cabin đơn.
