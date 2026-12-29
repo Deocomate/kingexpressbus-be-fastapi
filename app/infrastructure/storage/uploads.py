@@ -12,6 +12,9 @@ from base64 import urlsafe_b64decode, urlsafe_b64encode
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from app.core.config import Settings
 
@@ -19,9 +22,28 @@ _TMP = "admin-tmp"
 # Admin uploads are images only. SVG/HTML are excluded: served from the site
 # origin they would run script (stored XSS).
 ALLOWED_EXTENSIONS = frozenset({"jpg", "jpeg", "png", "gif", "webp", "avif", "ico"})
+PUBLIC_PATH = "/uploads"
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 # Commit targets: lowercase folder names, optionally nested ("hotel-rooms").
 _TARGET_DIR_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$")
+
+
+class PublicUploads(StaticFiles):
+    """Committed images, readable by anyone. Staged files and non-images are 404."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        file = Path(path)
+        if _TMP in file.parts or file.suffix.lstrip(".").lower() not in ALLOWED_EXTENSIONS:
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+def public_url(settings: Settings, path: str) -> str:
+    """Full address: the website and the API are on different hosts."""
+    return f"{settings.api_public_url.rstrip('/')}{PUBLIC_PATH}/{path}"
 
 
 def _safe_target_dir(root: Path, target_directory: str) -> tuple[str, Path]:

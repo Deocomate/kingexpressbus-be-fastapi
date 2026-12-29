@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
+from app.infrastructure.storage.uploads import PUBLIC_PATH, PublicUploads
 from app.presentation.api.v1 import api_router
 
 
@@ -37,6 +38,10 @@ def create_app() -> FastAPI:
         return {"status": "ok", "started_at": STARTED_AT}
 
     app.include_router(api_router)
+    # The folder may not exist yet on a fresh install.
+    app.mount(
+        PUBLIC_PATH, PublicUploads(directory=settings.upload_root, check_dir=False), name="uploads"
+    )
     return app
 
 

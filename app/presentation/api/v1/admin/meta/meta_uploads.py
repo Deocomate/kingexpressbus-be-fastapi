@@ -56,4 +56,4 @@ async def commit_upload(
         token=body.token,
         target_directory=body.target_directory,
     )
-    return UploadCommitOut(path=path)
+    return UploadCommitOut(path=upload_service.public_url(settings, path))
