@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 import pytest
 
@@ -275,6 +276,36 @@ async def test_block_without_trip_closes_every_trip(admin_client) -> None:
     r = await admin_client.post(
         "/api/v1/bookings", json={**second, "booking_date": "2031-02-04"}
     )
+    assert r.status_code == 201, r.text
+
+
+async def test_departed_trip_is_not_sold_online(admin_client, monkeypatch) -> None:
+    trip = await _make_bookable_trip(admin_client)  # leaves 08:00 in Vietnam
+    body = {**trip, "booking_date": "2031-02-04"}
+    url = f"/api/v1/public/trips/{trip['trip_id']}"
+
+    def set_now(hour: int, minute: int) -> None:
+        monkeypatch.setattr(
+            "app.application.booking.payment_expiry._utcnow",
+            lambda: datetime(2031, 2, 4, hour, minute),
+        )
+
+    async def departed(day: str) -> bool:
+        return (await admin_client.get(url, params={"date": day})).json()["is_departed"]
+
+    set_now(0, 59)  # 07:59 in Vietnam
+    assert not await departed("2031-02-04")
+    assert (await admin_client.post("/api/v1/bookings", json=body)).status_code == 201
+
+    set_now(1, 0)  # 08:00 in Vietnam
+    assert await departed("2031-02-04")
+    assert await departed("2031-02-03")
+    assert not await departed("2031-02-05")
+    r = await admin_client.post("/api/v1/bookings", json=body)
+    assert r.status_code == 410, r.text
+
+    # Staff can still record a passenger who boarded without a ticket.
+    r = await admin_client.post("/api/v1/admin/bookings", json=body)
     assert r.status_code == 201, r.text
 
 

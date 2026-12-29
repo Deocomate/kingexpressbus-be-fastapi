@@ -123,6 +123,7 @@ class TripSearchItemOut(BaseModel):
     seat_count: int
     available_seats: int
     is_blocked: bool = False
+    is_departed: bool = False
     block_type: str | None = None
     bus_services: list[str] = Field(default_factory=list)
     effective_price: int | None = None

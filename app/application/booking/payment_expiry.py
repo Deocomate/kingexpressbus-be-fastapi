@@ -55,6 +55,11 @@ def departure_utc(booking_date: date, start_time: time, settings: Settings) -> d
     return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+def has_departed(booking_date: date, start_time: time, settings: Settings) -> bool:
+    """Whether the trip on ``booking_date`` has already left (local app timezone)."""
+    return departure_utc(booking_date, start_time, settings) <= _utcnow()
+
+
 def _off_hours_deadline(confirmed_at: datetime, settings: Settings) -> datetime | None:
     """Next local noon (naive UTC) when confirmed outside working hours, else None.
 

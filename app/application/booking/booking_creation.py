@@ -27,6 +27,7 @@ from app.application.booking.booking_tickets import (
     seats_left,
     set_totals,
 )
+from app.application.booking.payment_expiry import has_departed
 from app.application.booking.pricing import resolve_effective_price
 from app.application.booking.trip_blocks import block_type_on
 from app.core.config import get_settings
@@ -144,12 +145,14 @@ async def create_booking(
     user_id: int | None = None,
     extra_tickets: dict[int, int] | None = None,
     allow_blocked: bool = False,
+    allow_departed: bool = False,
 ) -> Booking:
     """Create pending booking. Rejects price mismatch before taking locks.
 
     ``extra_tickets``: trip id -> quantity of other cabin types (staff only).
     ``allow_blocked``: sell a trip that is closed on this date, after a warning
     (staff only). It still has to have the seats.
+    ``allow_departed``: record a ticket for a trip that already left (staff only).
     """
     if payment_method not in ("cash_on_pickup", "online_banking"):
         raise BookingError("Invalid payment method")
@@ -165,6 +168,16 @@ async def create_booking(
         pickup_stop_id=pickup_stop_id,
         dropoff_stop_id=dropoff_stop_id,
     )
+
+    if not allow_departed:
+        start_time = await db.scalar(select(Trip.start_time).where(Trip.id == trip_id))
+        if start_time is not None and has_departed(
+            booking_date, start_time, get_settings()
+        ):
+            # 410 lets the website show this in the customer's language.
+            raise BookingError(
+                "Chuyến xe đã khởi hành. Vui lòng chọn chuyến khác.", status_code=410
+            )
 
     if is_hotel_pickup:
         if not (hotel_pickup_address and hotel_pickup_address.strip()):
