@@ -43,6 +43,15 @@ class MenuNodeOut(BaseModel):
     children: list["MenuNodeOut"] = Field(default_factory=list)
 
 
+class BusPhotosOut(BaseModel):
+    id: int
+    name: str
+    thumbnail_url: str | None = None
+    image_list_url: Any = None
+
+    model_config = {"from_attributes": True}
+
+
 class ProvinceOut(BaseModel):
     id: int
     name: str

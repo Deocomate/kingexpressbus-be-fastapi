@@ -9,11 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.shared.errors import NotFoundError
 from app.infrastructure.persistence.models import (
+    Bus,
     District,
     Menu,
     Province,
     RouteStop,
     Stop,
+    Trip,
     WebProfile,
 )
 
@@ -61,6 +63,15 @@ async def get_default_web_profile(db: AsyncSession) -> WebProfile:
 
 async def list_menus(db: AsyncSession) -> list[Menu]:
     result = await db.execute(select(Menu))
+    return list(result.scalars().all())
+
+
+async def list_running_buses(db: AsyncSession) -> list[Bus]:
+    """Bus types used by at least one active trip, in the admin-defined order."""
+    running = select(Trip.bus_id).where(Trip.is_active.is_(True))
+    result = await db.execute(
+        select(Bus).where(Bus.id.in_(running)).order_by(Bus.priority.desc(), Bus.name.asc())
+    )
     return list(result.scalars().all())
 
 

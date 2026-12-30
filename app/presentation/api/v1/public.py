@@ -12,7 +12,7 @@ from app.application.catalog.trips import get_trip_details, search_trips
 from app.application.website import public_content
 from app.core.deps import DbSession
 from app.domain.shared.errors import NotFoundError
-from app.infrastructure.persistence.models import Province, Route, Trip
+from app.infrastructure.persistence.models import Bus, Province, Route, Trip
 from app.presentation.api.v1.public_mappers import (
     build_menu_tree,
     offices_grouped_by_province,
@@ -20,6 +20,7 @@ from app.presentation.api.v1.public_mappers import (
     web_profile_to_out,
 )
 from app.presentation.schemas.public import (
+    BusPhotosOut,
     MenuNodeOut,
     OfficeProvinceGroupOut,
     PriceBreakdownOut,
@@ -46,6 +47,12 @@ async def get_web_profile(db: DbSession) -> WebProfileOut:
 @router.get("/menus", response_model=list[MenuNodeOut])
 async def get_menus(db: DbSession) -> list[MenuNodeOut]:
     return build_menu_tree(await public_content.list_menus(db))
+
+
+@router.get("/buses", response_model=list[BusPhotosOut])
+async def list_buses(db: DbSession) -> list[Bus]:
+    """Photos of every bus type that is currently running."""
+    return await public_content.list_running_buses(db)
 
 
 @router.get("/offices", response_model=list[OfficeProvinceGroupOut])
