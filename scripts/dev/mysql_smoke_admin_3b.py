@@ -16,13 +16,16 @@ ADMIN_PASSWORD = "Admin@123"
 
 def main() -> int:
     get_settings.cache_clear()
-    settings = get_settings()
     fails = 0
     with httpx.Client(base_url=BASE, timeout=30.0) as client:
         r = client.post(
             "/api/v1/admin/auth/login",
             headers={"Origin": ORIGIN},
-            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+            json={
+                "email": ADMIN_EMAIL,
+                "password": ADMIN_PASSWORD,
+                "location": {"latitude": 21.03, "longitude": 105.85},
+            },
         )
         print("login", r.status_code, r.json().get("role"))
         if r.status_code != 200:

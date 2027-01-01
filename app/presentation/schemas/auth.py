@@ -56,7 +56,22 @@ class MessageOut(BaseModel):
     message: str
 
 
-class DeviceLoginRequest(LoginRequest):
+class LocationIn(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy: float | None = Field(default=None, ge=0, le=50_000_000)  # metres
+
+
+class AdminLoginRequest(LoginRequest):
+    # Optional only so that a missing location gets a readable answer.
+    location: LocationIn | None = None
+
+
+class AdminWebLoginRequest(AdminLoginRequest):
+    remember: bool = True
+
+
+class DeviceLoginRequest(AdminLoginRequest):
     device_name: str = Field(min_length=1, max_length=120)
 
 
@@ -70,10 +85,19 @@ class DeviceOut(BaseModel):
     name: str
     created_at: datetime
     last_used_at: datetime
-    is_current: bool
+    expires_at: datetime | None
+    kind: str
+    ip: str | None
+    latitude: float | None
+    longitude: float | None
+    accuracy_m: int | None
+    located_at: datetime | None
+    is_current: bool = False
 
-    @field_validator("created_at", "last_used_at")
+    model_config = {"from_attributes": True}
+
+    @field_validator("created_at", "last_used_at", "expires_at", "located_at")
     @classmethod
-    def _naive_utc(cls, value: datetime) -> datetime:
+    def _naive_utc(cls, value: datetime | None) -> datetime | None:
         # Stored as naive UTC; mark it so clients show local time.
-        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+        return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value

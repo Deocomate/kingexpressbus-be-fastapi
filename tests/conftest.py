@@ -50,6 +50,7 @@ os.environ["APP_ENV"] = "test"
 ADMIN_EMAIL = "admin@kingexpressbus.com"
 ADMIN_PASSWORD = "Admin@123"
 ORIGIN = "http://localhost:3000"
+LOCATION = {"latitude": 21.03, "longitude": 105.85, "accuracy": 35.4}
 
 
 async def _create_schema() -> None:
@@ -225,7 +226,7 @@ async def admin_client() -> AsyncIterator[httpx.AsyncClient]:
     ) as client:
         r = await client.post(
             "/api/v1/admin/auth/login",
-            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "location": LOCATION},
         )
         assert r.status_code == 200, r.text
         yield client

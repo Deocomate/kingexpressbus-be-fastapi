@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 
-from app.application.auth import customer_accounts, email_verification
+from app.application.auth import admin_devices, customer_accounts, email_verification
 from app.core.deps import (
     AppSettings,
     DbSession,
@@ -21,7 +21,9 @@ from app.core.security import (
     hash_password,
 )
 from app.infrastructure.persistence.models import User
+from app.presentation.api.v1.auth.devices import check_admin_login
 from app.presentation.schemas.auth import (
+    AdminWebLoginRequest,
     LoginRequest,
     MessageOut,
     RegisterPendingOut,
@@ -35,14 +37,16 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/admin/auth", tags=["admin-auth"])
 
 
-def _set_session_cookie(response: Response, token: str, settings: AppSettings) -> None:
+def _set_session_cookie(
+    response: Response, token: str, settings: AppSettings, *, max_age: int | None
+) -> None:
     response.set_cookie(
         key=settings.cookie_name,
         value=token,
         httponly=True,
         secure=settings.cookie_secure,
         samesite=settings.cookie_samesite,  # type: ignore[arg-type]
-        max_age=settings.jwt_expire_minutes * 60,
+        max_age=max_age,
         path="/",
     )
 
@@ -81,8 +85,15 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Email not verified",
         )
+    if user.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Use the admin login",
+        )
     token = create_access_token(user.id, user.role)
-    _set_session_cookie(response, token, settings)
+    _set_session_cookie(
+        response, token, settings, max_age=settings.jwt_expire_minutes * 60
+    )
     return user
 
 
@@ -92,34 +103,32 @@ async def login(
     dependencies=[Depends(require_same_origin)],
 )
 async def admin_login(
-    body: LoginRequest,
+    body: AdminWebLoginRequest,
     request: Request,
     response: Response,
     db: DbSession,
     settings: AppSettings,
-) -> User:
-    ip = client_ip(request)
-    rate_limiter.hit(f"admin:login:ip:{ip}", limit=20)
-    rate_limiter.hit(
-        f"admin:login:combo:{ip}|{body.email.lower()}",
-        limit=5,
+) -> UserOut:
+    user, position = await check_admin_login(body, request, db)
+    out = UserOut.model_validate(user)
+    lifetime = admin_devices.REMEMBER if body.remember else admin_devices.SHORT
+    # Signing in again on the same browser replaces its entry in the device list.
+    previous = request.cookies.get(settings.cookie_name)
+    if previous:
+        await admin_devices.revoke_token(db, previous)
+    token = await admin_devices.issue(
+        db,
+        user_id=user.id,
+        name=admin_devices.browser_name(request.headers.get("user-agent", "")),
+        kind="web",
+        position=position,
+        ip=client_ip(request),
+        lifetime=lifetime,
     )
-
-    result = await db.execute(select(User).where(User.email == body.email.lower()))
-    user = result.scalar_one_or_none()
-    if not check_login_password(body.password, user.password if user else None):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials",
-        )
-    if user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin role required",
-        )
-    token = create_access_token(user.id, user.role)
-    _set_session_cookie(response, token, settings)
-    return user
+    # Without "remember me" the cookie also ends with the browser session.
+    max_age = int(lifetime.total_seconds()) if body.remember else None
+    _set_session_cookie(response, token, settings, max_age=max_age)
+    return out
 
 
 @router.post(
@@ -236,7 +245,9 @@ async def verify_email(
     await db.refresh(user)
 
     token = create_access_token(user.id, user.role)
-    _set_session_cookie(response, token, settings)
+    _set_session_cookie(
+        response, token, settings, max_age=settings.jwt_expire_minutes * 60
+    )
     return user
 
 
@@ -273,7 +284,12 @@ async def resend_verification(
 
 
 @router.post("/logout", response_model=MessageOut, dependencies=[Depends(require_same_origin)])
-async def logout(response: Response, settings: AppSettings) -> MessageOut:
+async def logout(
+    request: Request, response: Response, db: DbSession, settings: AppSettings
+) -> MessageOut:
+    token = request.cookies.get(settings.cookie_name)
+    if token:
+        await admin_devices.revoke_token(db, token)
     _clear_session_cookie(response, settings)
     return MessageOut(message="Logged out")
 

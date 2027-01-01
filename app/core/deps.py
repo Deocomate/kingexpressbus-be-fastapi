@@ -34,6 +34,11 @@ def bearer_token(request: Request) -> str | None:
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
+def session_token(request: Request, settings: Settings) -> str | None:
+    """What this client signed in with: the bearer token, else the cookie."""
+    return bearer_token(request) or request.cookies.get(settings.cookie_name)
+
+
 async def require_same_origin(
     request: Request,
     settings: AppSettings,
@@ -73,14 +78,18 @@ async def get_current_user_optional(
     if not token:
         return None
     payload = decode_access_token(token)
-    if not payload or "sub" not in payload:
+    if payload is None:
+        # Not a customer JWT: the revocable session of an admin browser.
+        return await admin_devices.authenticate(db, token)
+    if "sub" not in payload:
         return None
     try:
         user_id = int(payload["sub"])
     except (TypeError, ValueError):
         return None
-    result = await db.execute(select(User).where(User.id == user_id))
-    return result.scalar_one_or_none()
+    user = await db.scalar(select(User).where(User.id == user_id))
+    # A JWT cannot be revoked and carries no location, so admins never use one.
+    return None if user is None or user.role == "admin" else user
 
 
 async def get_current_user(

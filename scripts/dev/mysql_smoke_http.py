@@ -126,7 +126,11 @@ def main() -> int:
         r = client.post(
             "/api/v1/admin/auth/login",
             headers={"Origin": ORIGIN},
-            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+            json={
+                "email": ADMIN_EMAIL,
+                "password": ADMIN_PASSWORD,
+                "location": {"latitude": 21.03, "longitude": 105.85},
+            },
         )
         print(f"status={r.status_code} role={r.json().get('role')}")
         if r.status_code != 200:

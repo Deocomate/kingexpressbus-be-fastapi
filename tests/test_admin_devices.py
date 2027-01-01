@@ -1,4 +1,4 @@
-"""Sign-in of the admin Android app and confirmation by two admins at once."""
+"""Admin sign-ins on phones and browsers, and confirmation by two admins at once."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.application.booking import booking_cancel, booking_status
 from app.application.booking.booking_shared import BookingError
 from app.infrastructure.persistence.models import AdminDevice, Booking, User
 from app.infrastructure.persistence.session import AsyncSessionLocal
-from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, ORIGIN
+from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, LOCATION, ORIGIN
 
 BASE = "/api/v1/admin/auth/devices"
 BOOKINGS = "/api/v1/admin/bookings"
@@ -43,7 +43,12 @@ async def phone() -> AsyncIterator[httpx.AsyncClient]:
 async def _login(client: httpx.AsyncClient, name: str = "Pixel 9") -> dict[str, str]:
     r = await client.post(
         f"{BASE}/login",
-        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "device_name": name},
+        json={
+            "email": ADMIN_EMAIL,
+            "password": ADMIN_PASSWORD,
+            "device_name": name,
+            "location": LOCATION,
+        },
     )
     assert r.status_code == 200, r.text
     assert "set-cookie" not in r.headers
@@ -61,7 +66,7 @@ async def test_token_opens_admin_api_and_only_its_hash_is_stored(phone) -> None:
 
 
 async def test_wrong_password_and_non_admin_are_refused(phone) -> None:
-    body = {"email": ADMIN_EMAIL, "password": "nope", "device_name": "x"}
+    body = {"email": ADMIN_EMAIL, "password": "nope", "device_name": "x", "location": LOCATION}
     assert (await phone.post(f"{BASE}/login", json=body)).status_code == 401
     async with AsyncSessionLocal() as db:
         admin = await db.scalar(select(User).where(User.email == ADMIN_EMAIL))
@@ -71,7 +76,7 @@ async def test_wrong_password_and_non_admin_are_refused(phone) -> None:
         db.add(customer)
         await db.commit()
     try:
-        body = {"email": customer.email, "password": ADMIN_PASSWORD, "device_name": "x"}
+        body |= {"email": customer.email, "password": ADMIN_PASSWORD}
         assert (await phone.post(f"{BASE}/login", json=body)).status_code == 403
     finally:
         async with AsyncSessionLocal() as db:
@@ -113,6 +118,100 @@ async def test_idle_phone_has_to_sign_in_again(phone) -> None:
         )
         await db.commit()
     assert (await phone.get(BOOKINGS, headers=auth)).status_code == 401
+
+
+@pytest_asyncio.fixture
+async def browser(phone) -> AsyncIterator[httpx.AsyncClient]:
+    """A browser with its own cookies, against the same app as `phone`."""
+    async with httpx.AsyncClient(
+        transport=phone._transport,
+        base_url="http://testserver",
+        headers={
+            "Origin": ORIGIN,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36",
+        },
+    ) as c:
+        yield c
+
+
+async def _web_login(client: httpx.AsyncClient, **extra) -> httpx.Response:
+    body = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "location": LOCATION}
+    return await client.post("/api/v1/admin/auth/login", json=body | extra)
+
+
+async def test_no_location_no_sign_in(phone, browser) -> None:
+    r = await _web_login(browser, location=None)
+    assert r.status_code == 400 and "vị trí" in r.json()["detail"]
+    assert "set-cookie" not in r.headers
+    body = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "device_name": "old app"}
+    assert (await phone.post(f"{BASE}/login", json=body)).status_code == 400
+
+
+async def test_remembered_browser_stays_30_days(browser) -> None:
+    r = await _web_login(browser)
+    assert r.status_code == 200, r.text
+    assert "Max-Age=2592000" in r.headers["set-cookie"]
+    (device,) = (await browser.get(BASE)).json()
+    assert device["name"] == "Chrome trên Windows" and device["kind"] == "web"
+    assert device["is_current"] and device["accuracy_m"] == 35
+    assert (device["latitude"], device["longitude"]) == (21.03, 105.85)
+
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(AdminDevice).values(expires_at=admin_devices._now()))
+        await db.commit()
+    assert (await browser.get(BOOKINGS)).status_code == 401
+
+
+async def test_not_remembered_ends_with_the_browser(browser) -> None:
+    r = await _web_login(browser, remember=False)
+    assert "max-age" not in r.headers["set-cookie"].lower()
+    (device,) = (await browser.get(BASE)).json()
+    assert device["expires_at"] is not None
+
+
+async def test_browser_signed_out_from_another_device(phone, browser) -> None:
+    await _web_login(browser)
+    mine = await _login(phone)
+    assert (await phone.post(f"{BASE}/revoke-others", headers=mine)).status_code == 200
+    assert (await browser.get(BOOKINGS)).status_code == 401
+    assert (await browser.get("/api/v1/auth/me")).json() is None
+    assert (await phone.get(BOOKINGS, headers=mine)).status_code == 200
+
+
+async def test_signing_in_again_or_out_leaves_no_old_session(browser) -> None:
+    await _web_login(browser)
+    old = dict(browser.cookies)
+    await _web_login(browser)
+    assert len((await browser.get(BASE)).json()) == 1
+    current = dict(browser.cookies)
+    assert current != old
+    await browser.post("/api/v1/auth/logout")
+    # The cookie value kept by someone else is dead too.
+    cookie = "; ".join(f"{k}={v}" for k, v in current.items())
+    assert (await browser.get(BOOKINGS, headers={"Cookie": cookie})).status_code == 401
+
+
+async def test_location_follows_the_device(browser) -> None:
+    await _web_login(browser)
+    r = await browser.post(f"{BASE}/location", json={"latitude": 22.33, "longitude": 103.84})
+    assert r.status_code == 200
+    (device,) = (await browser.get(BASE)).json()
+    assert device["latitude"] == 22.33 and device["accuracy_m"] is None
+
+
+async def test_customer_login_and_jwt_do_not_open_the_admin(browser) -> None:
+    from app.core.config import get_settings
+    from app.core.security import create_access_token
+
+    async with AsyncSessionLocal() as db:
+        admin = await db.scalar(select(User).where(User.email == ADMIN_EMAIL))
+        admin.email_verified_at = admin_devices._now()
+        await db.commit()
+    body = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+    r = await browser.post("/api/v1/auth/login", json=body)
+    assert r.status_code == 403 and "set-cookie" not in r.headers
+    browser.cookies.set(get_settings().cookie_name, create_access_token(admin.id, "admin"))
+    assert (await browser.get(BOOKINGS)).status_code == 401
 
 
 @pytest_asyncio.fixture

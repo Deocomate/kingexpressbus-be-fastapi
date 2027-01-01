@@ -20,7 +20,7 @@ def test_clear_session_cookie_matches_set_attrs() -> None:
     settings.jwt_expire_minutes = 60
 
     set_response = Response()
-    _set_session_cookie(set_response, "token-value", settings)
+    _set_session_cookie(set_response, "token-value", settings, max_age=3600)
     set_header = set_response.headers.get("set-cookie", "")
     assert "keb_session=" in set_header
     assert "Secure" in set_header
